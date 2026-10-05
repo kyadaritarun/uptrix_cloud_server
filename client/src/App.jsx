@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import MetricsCards from './components/MetricsCards';
+import DaemonHealthRadar from './components/DaemonHealthRadar';
+import TopProcessesCard from './components/TopProcessesCard';
 import TestServersView from './components/TestServersView';
 import DeploymentsView from './components/DeploymentsView';
 import TerminalView from './components/TerminalView';
@@ -97,6 +99,19 @@ export default function App({ onLogout }) {
     }
   };
 
+  const fetchMetrics = async () => {
+    try {
+      const res = await fetch('/api/metrics');
+      if (res.ok) {
+        const data = await res.json();
+        const telemetry = data?.type === 'metrics' && data.payload ? data.payload : (data?.payload || data);
+        setMetrics(telemetry);
+      }
+    } catch (e) {
+      console.error('Error fetching metrics:', e);
+    }
+  };
+
   const fetchTestServers = async () => {
     try {
       const res = await fetch('/api/test-servers');
@@ -141,6 +156,7 @@ export default function App({ onLogout }) {
 
   useEffect(() => {
     fetchStatus();
+    fetchMetrics();
     fetchTestServers();
     fetchDeployments();
     fetchProcessesAndServices();
@@ -157,7 +173,8 @@ export default function App({ onLogout }) {
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          setMetrics(data);
+          const telemetry = data?.type === 'metrics' && data.payload ? data.payload : (data?.payload || data);
+          setMetrics(telemetry);
         } catch (e) {
           console.error('Telemetry parse error:', e);
         }
@@ -192,6 +209,7 @@ export default function App({ onLogout }) {
       throw new Error(data.message || 'Connection failed');
     }
     await fetchStatus();
+    await fetchMetrics();
     await fetchProcessesAndServices();
     showNotification(credentials.isDemo ? 'Switched to Demo VPS environment' : 'Successfully connected to VPS host!');
   };
@@ -343,97 +361,24 @@ export default function App({ onLogout }) {
             <div className="flex flex-col gap-6">
               <MetricsCards metrics={metrics} osInfo={vpsStatus.osInfo} />
 
-              {/* Quick Actions Panel */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col gap-4">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                      <Zap size={16} />
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">One-Click Server Operations</h3>
-                  </div>
-                  <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">
-                    Execute instant maintenance routines without terminal commands
-                  </span>
-                </div>
+              {/* Daemon & Port Health Radar (Nginx, Postgres, Docker, SSH) */}
+              <DaemonHealthRadar 
+                daemons={metrics?.daemons || (metrics?.payload?.daemons)}
+                onQuickAction={runQuickAction}
+                onNavigateTab={setTab}
+              />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div 
-                    onClick={() => runQuickAction('Health Check', 'df -h && free -m && uptime')}
-                    className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 hover:border-emerald-500/40 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/20 transition-all cursor-pointer flex items-center gap-3.5 group"
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:scale-105 transition-transform">
-                      <ShieldCheck size={20} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">Run Health Audit</span>
-                        <span className="text-slate-400 group-hover:text-emerald-500 transition-colors text-xs font-bold">→</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Audit disk, free RAM & load</div>
-                    </div>
-                  </div>
-
-                  <div 
-                    onClick={() => runQuickAction('Clean Docker System', 'docker system prune -f')}
-                    className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 hover:border-cyan-500/40 hover:bg-cyan-50/30 dark:hover:bg-cyan-950/20 transition-all cursor-pointer flex items-center gap-3.5 group"
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0 group-hover:scale-105 transition-transform">
-                      <Trash2 size={20} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">Prune Docker Cache</span>
-                        <span className="text-slate-400 group-hover:text-cyan-500 transition-colors text-xs font-bold">→</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Reclaim SSD space from layers</div>
-                    </div>
-                  </div>
-
-                  <div 
-                    onClick={() => runQuickAction('Reload Nginx', 'nginx -t && systemctl reload nginx')}
-                    className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 hover:border-amber-500/40 hover:bg-amber-50/30 dark:hover:bg-amber-950/20 transition-all cursor-pointer flex items-center gap-3.5 group"
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 group-hover:scale-105 transition-transform">
-                      <RotateCw size={20} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">Test & Reload Nginx</span>
-                        <span className="text-slate-400 group-hover:text-amber-500 transition-colors text-xs font-bold">→</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Validate & reload zero-downtime</div>
-                    </div>
-                  </div>
-
-                  <div 
-                    onClick={() => {
-                      setTerminalInitialCmd('top');
-                      setTab('terminal');
-                    }}
-                    className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800/80 hover:border-indigo-500/40 hover:bg-indigo-50/30 dark:hover:bg-indigo-950/20 transition-all cursor-pointer flex items-center gap-3.5 group"
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0 group-hover:scale-105 transition-transform">
-                      <TerminalIcon size={20} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate">Launch Live HTOP</span>
-                        <span className="text-slate-400 group-hover:text-indigo-500 transition-colors text-xs font-bold">→</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Interactive process viewer in SSH</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              {/* Top 5 Resource Consuming Processes Table */}
+              <TopProcessesCard 
+                processes={processes}
+                onKillProcess={handleKillProcess}
+                onNavigateProcesses={() => setTab('processes')}
+                onRefresh={fetchProcessesAndServices}
+                onOpenTerminalWithCmd={(cmd) => {
+                  setTerminalInitialCmd(cmd);
+                  setTab('terminal');
+                }}
+              />
 
               {/* Quick Jump Previews: Test Servers & Deployments */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

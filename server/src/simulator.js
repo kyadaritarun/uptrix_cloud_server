@@ -78,14 +78,21 @@ class VPSSimulator {
     const time = Date.now();
     // Smooth sinusoidal wave with random noise for realistic telemetry
     const cpuBase = 22 + Math.sin(time / 8000) * 12 + (Math.random() * 4 - 2);
+    const cpuPct = Math.max(5, Math.min(95, Math.round(cpuBase)));
     const memUsed = 1840 + Math.floor(Math.sin(time / 15000) * 120 + Math.random() * 50);
     const memTotal = 4096;
 
     return {
       timestamp: time,
       cpu: {
-        usagePercent: Math.max(5, Math.min(95, Math.round(cpuBase))),
-        cores: this.osInfo.cpuCores
+        usagePercent: cpuPct,
+        cores: this.osInfo.cpuCores,
+        perCore: [
+          { core: 0, usagePercent: Math.max(3, Math.min(98, Math.round(cpuBase + 4))) },
+          { core: 1, usagePercent: Math.max(3, Math.min(98, Math.round(cpuBase - 3))) },
+          { core: 2, usagePercent: Math.max(3, Math.min(98, Math.round(cpuBase + 6))) },
+          { core: 3, usagePercent: Math.max(3, Math.min(98, Math.round(cpuBase - 4))) }
+        ]
       },
       memory: {
         totalMb: memTotal,
@@ -103,7 +110,45 @@ class VPSSimulator {
         +(0.40 + Math.sin(time / 40000) * 0.1).toFixed(2),
         0.35
       ],
-      uptime: this.osInfo.uptime
+      uptime: this.osInfo.uptime,
+      daemons: [
+        {
+          id: 'nginx',
+          name: 'Nginx Web Server',
+          service: 'nginx',
+          port: '80, 443',
+          status: 'active',
+          isListening: true,
+          description: 'Edge reverse proxy & SSL gateway'
+        },
+        {
+          id: 'postgresql',
+          name: 'PostgreSQL Database',
+          service: 'postgresql',
+          port: '5432',
+          status: 'active',
+          isListening: true,
+          description: 'Database engine & persistent store'
+        },
+        {
+          id: 'docker',
+          name: 'Docker Engine',
+          service: 'docker',
+          port: 'Socket / 2375',
+          status: 'active',
+          isListening: true,
+          description: 'App container isolation sandbox'
+        },
+        {
+          id: 'ssh',
+          name: 'OpenSSH Daemon',
+          service: 'ssh',
+          port: '22',
+          status: 'active',
+          isListening: true,
+          description: 'Encrypted SSH command link'
+        }
+      ]
     };
   }
 
