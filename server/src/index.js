@@ -1,0 +1,698 @@
+import express from 'express';
+import http from 'http';
+import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { config, loadVpsPrivateKey } from './config.js';
+import {
+  requireAuth, verifyToken, signToken, checkCredentials, authConfigured,
+  loginBlocked, recordLoginFailure, clearLoginFailures
+} from './auth.js';
+import { sshManager } from './sshManager.js';
+import { dockerManager } from './dockerManager.js';
+import { deployManager } from './deployManager.js';
+import { ValidationError } from './validate.js';
+import { simulator } from './simulator.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const server = http.createServer(app);
+
+// Reject WebSocket upgrades that do not carry a valid login token (?token=...).
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  verifyClient: ({ req }, done) => {
+    try {
+      const token = new URL(req.url, 'http://localhost').searchParams.get('token');
+      if (verifyToken(token)) return done(true);
+    } catch { /* fall through */ }
+    done(false, 401, 'Unauthorized');
+  }
+});
+
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1); // set when running behind nginx
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
+// CORS is off unless you list origins in CORS_ORIGINS (same-origin needs no CORS at all).
+app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : false }));
+
+// Large archives are only expected on the deployments endpoint; everything else stays small.
+app.use('/api/deployments', express.json({ limit: `${config.uploadLimitMb * 1.4}mb` }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+const PORT = config.port;
+const HOST = process.env.HOST || '127.0.0.1'; // use 0.0.0.0 only behind HTTPS / a firewall
+
+// Track active WebSocket clients
+const metricsClients = new Set();
+const terminalClients = new Map(); // ws -> sshStream
+
+// Auto-connect to the VPS from .env. There are NO built-in defaults: nothing secret lives in source code.
+(async () => {
+  const { host, port, username, password } = config.vps;
+  if (!host) {
+    console.log('ℹ️  VPS_HOST is not set - starting in demo mode. Connect a VPS from the UI or fill in server/.env.');
+    return;
+  }
+  let privateKey;
+  try { privateKey = loadVpsPrivateKey(); } catch (err) { console.error('Could not read VPS private key:', err.message); }
+  if (!password && !privateKey) {
+    console.warn('⚠️  VPS_HOST is set but neither VPS_PASSWORD nor VPS_PRIVATE_KEY_PATH is - skipping auto-connect.');
+    return;
+  }
+  try {
+    console.log(`🔄 Connecting to VPS ${host} as ${username}...`);
+    await sshManager.connect({ host, port, username, password: password || undefined, privateKey });
+    console.log(`✅ Connected to VPS ${host}`);
+  } catch (err) {
+    console.error('Initial VPS connection failed:', err.message);
+  }
+})();
+
+// --- Public endpoints (no login needed) ---
+app.get('/api/health', (req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
+
+app.post('/api/auth/login', (req, res) => {
+  if (!authConfigured()) {
+    return res.status(503).json({
+      success: false,
+      message: 'Login is not configured. Set ADMIN_PASSWORD_HASH (or ADMIN_PASSWORD for development) in server/.env and restart.'
+    });
+  }
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const wait = loginBlocked(ip);
+  if (wait) {
+    res.setHeader('Retry-After', String(wait));
+    return res.status(429).json({ success: false, message: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` });
+  }
+  const { username, password } = req.body || {};
+  if (!checkCredentials(username, password)) {
+    recordLoginFailure(ip);
+    return res.status(401).json({ success: false, message: 'Invalid username or password.' });
+  }
+  clearLoginFailures(ip);
+  const token = signToken({ sub: username });
+  res.json({ success: true, token, username, expiresInHours: config.auth.sessionHours });
+});
+
+// Everything below this line requires a valid "Authorization: Bearer <token>" header.
+app.use('/api', requireAuth);
+
+app.get('/api/auth/me', (req, res) => res.json({ username: req.user.sub }));
+
+// --- HTTP API Endpoints ---
+
+// 1. Connection & Status
+app.post('/api/connect', async (req, res) => {
+  const { host, port, username, password, privateKey, isDemo } = req.body;
+
+  if (isDemo) {
+    sshManager.disconnect();   // also clears wasConnected, so the UI really is in demo mode
+    return res.json({
+      success: true,
+      mode: 'demo',
+      message: 'Connected to Uptrix Demo Sandbox Host',
+      osInfo: simulator.osInfo
+    });
+  }
+
+  try {
+    const result = await sshManager.connect({
+      host,
+      port: port || 22,
+      username: username || 'root',
+      password,
+      privateKey
+    });
+
+    res.json({
+      success: true,
+      mode: 'live',
+      message: `Successfully connected to ${host}`,
+      osInfo: result.osInfo
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: err.message || 'SSH connection failed'
+    });
+  }
+});
+
+app.post('/api/disconnect', (req, res) => {
+  sshManager.disconnect();
+  res.json({ success: true, message: 'Disconnected from VPS' });
+});
+
+app.get('/api/status', (req, res) => {
+  if (sshManager.isConnected) {
+    res.json({
+      connected: true,
+      mode: 'live',
+      host: sshManager.config.host,
+      username: sshManager.config.username,
+      port: sshManager.config.port,
+      osInfo: sshManager.osInfo
+    });
+  } else {
+    res.json({
+      connected: false,
+      mode: 'demo',
+      host: 'demo.uptrix.internal',
+      username: 'root',
+      port: 22,
+      osInfo: simulator.osInfo
+    });
+  }
+});
+
+// 2. Telemetry & Metrics
+app.get('/api/metrics', async (req, res) => {
+  if (sshManager.isConnected) {
+    const metrics = await sshManager.getMetrics();
+    if (metrics) return res.json(metrics);
+  }
+  res.json(simulator.getMetrics());
+});
+
+// 3. Test Servers (Sandboxes / Docker Containers)
+app.get('/api/test-servers/templates', (req, res) => {
+  res.json(dockerManager.getTemplates());
+});
+
+app.get('/api/test-servers/free-port', async (req, res) => {
+  const requestedPort = parseInt(req.query.port || '5432', 10);
+  if (requestedPort === 5432) {
+    return res.json({ port: 5432, requestedPort: 5432, wasBusy: false });
+  }
+  try {
+    if (sshManager.isConnected) {
+      const isBusy = await dockerManager.isPortBusy(requestedPort);
+      const freePort = isBusy ? await dockerManager.findNextFreePort(requestedPort) : requestedPort;
+      return res.json({ port: freePort, requestedPort, wasBusy: isBusy });
+    }
+    res.json({ port: requestedPort, requestedPort, wasBusy: false });
+  } catch (err) {
+    res.json({ port: requestedPort, requestedPort, wasBusy: false });
+  }
+});
+
+app.get('/api/test-servers', async (req, res) => {
+  if (sshManager.isConnected) {
+    const list = await dockerManager.listTestServers();
+    return res.json(list);
+  }
+  res.json(simulator.testServers);
+});
+
+app.post('/api/test-servers', async (req, res) => {
+  try {
+    if (sshManager.isConnected) {
+      const created = await dockerManager.createTestServer(req.body);
+      return res.json({ success: true, server: created });
+    } else {
+      const created = simulator.createTestServer(req.body);
+      return res.json({ success: true, server: created });
+    }
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/test-servers/:id/action', async (req, res) => {
+  const { id } = req.params;
+  const { action } = req.body;
+  try {
+    if (sshManager.isConnected) {
+      const result = await dockerManager.containerAction(id, action);
+      return res.json(result);
+    } else {
+      const result = simulator.containerAction(id, action);
+      return res.json(result);
+    }
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 4. Deployments (PaaS Hub)
+app.get('/api/deployments', (req, res) => {
+  res.json(deployManager.getDeployments());
+});
+
+app.post('/api/deployments', async (req, res) => {
+  try {
+    // Returns immediately (status "deploying"); the pipeline runs in the background and the UI polls for logs.
+    const deployment = await deployManager.triggerDeploy(req.body);
+    res.json({ success: true, deployment });
+  } catch (err) {
+    res.status(err instanceof ValidationError ? 400 : 500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/deployments/:id/action', async (req, res) => {
+  const { id } = req.params;
+  const { action } = req.body;
+  try {
+    if (action === 'redeploy') {
+      const result = await deployManager.redeploy(id);
+      return res.json({ success: true, deployment: result });
+    }
+    if (action === 'stop') {
+      const result = await deployManager.stopDeployment(id);
+      return res.json({ success: true, deployment: result });
+    }
+    if (action === 'restart') {
+      const result = await deployManager.restartDeployment(id);
+      return res.json({ success: true, deployment: result });
+    }
+    if (action === 'delete') {
+      const result = await deployManager.deleteDeployment(id);
+      return res.json(result);
+    }
+    res.status(400).json({ error: 'Unknown deployment action' });
+  } catch (err) {
+    res.status(err instanceof ValidationError ? 400 : 500).json({ success: false, message: err.message });
+  }
+});
+
+// 5. System Processes & Services
+app.get('/api/processes', async (req, res) => {
+  if (sshManager.isConnected) {
+    const procs = await sshManager.getProcesses();
+    return res.json(procs);
+  }
+  res.json(simulator.processes);
+});
+
+app.post('/api/processes/kill', async (req, res) => {
+  const { pid } = req.body;
+  if (!Number.isInteger(Number(pid)) || Number(pid) <= 1) {
+    return res.status(400).json({ success: false, message: 'Invalid PID' });
+  }
+  try {
+    if (sshManager.isConnected) {
+      await sshManager.killProcess(pid);
+      return res.json({ success: true, message: `Killed PID ${pid}` });
+    }
+    simulator.processes = simulator.processes.filter(p => p.pid !== String(pid));
+    res.json({ success: true, message: `[Simulated] Terminated PID ${pid}` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get('/api/services', async (req, res) => {
+  if (sshManager.isConnected) {
+    const services = await sshManager.getServices();
+    return res.json(services);
+  }
+  res.json(simulator.services);
+});
+
+app.post('/api/services/:name/action', async (req, res) => {
+  const { name } = req.params;
+  const { action } = req.body;
+  try {
+    if (sshManager.isConnected) {
+      await sshManager.controlService(name, action);
+      return res.json({ success: true, message: `Service ${name} ${action} command sent` });
+    }
+    const s = simulator.services.find(item => item.name === name);
+    if (s) {
+      s.status = action === 'stop' ? 'inactive' : 'active';
+    }
+    res.json({ success: true, message: `[Simulated] ${name} is now ${s ? s.status : 'active'}` });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 6. File Manager
+app.get('/api/files', async (req, res) => {
+  const dirPath = req.query.path || '/var/www';
+  try {
+    if (sshManager.isConnected) {
+      const files = await sshManager.listFiles(dirPath);
+      return res.json(files);
+    }
+    res.json(simulator.files);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/read', async (req, res) => {
+  const { filePath } = req.body;
+  try {
+    if (sshManager.isConnected) {
+      const content = await sshManager.readFile(filePath);
+      return res.json({ content });
+    }
+    res.json({ content: '// Simulated file content\nconsole.log("Hello from simulated VPS");' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/write', async (req, res) => {
+  const { filePath, content } = req.body;
+  try {
+    if (sshManager.isConnected) {
+      await sshManager.writeFile(filePath, content);
+      return res.json({ success: true });
+    }
+    res.json({ success: true, message: 'Saved in simulation' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/delete', async (req, res) => {
+  const { targetPath } = req.body;
+  if (!targetPath) return res.status(400).json({ error: 'Target path is required' });
+  try {
+    if (sshManager.isConnected) {
+      const result = await sshManager.deleteItem(targetPath);
+      return res.json(result);
+    }
+    simulator.files = simulator.files.filter(f => f.path !== targetPath && !f.path.startsWith(targetPath + '/'));
+    res.json({ success: true, message: `[Simulated] Deleted ${targetPath}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/create-folder', async (req, res) => {
+  const { folderPath } = req.body;
+  if (!folderPath) return res.status(400).json({ error: 'Folder path is required' });
+  try {
+    if (sshManager.isConnected) {
+      const result = await sshManager.createFolder(folderPath);
+      return res.json(result);
+    }
+    const name = folderPath.split('/').filter(Boolean).pop() || 'new-folder';
+    simulator.files.push({
+      name,
+      isDir: true,
+      permissions: 'drwxr-xr-x',
+      owner: 'www-data',
+      size: '4.0 KB',
+      modified: 'Just now',
+      path: folderPath
+    });
+    res.json({ success: true, message: `[Simulated] Created ${folderPath}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Restart or Redeploy application directly from File Manager
+app.post('/api/files/restart-app', async (req, res) => {
+  const { path: targetPath, action } = req.body;
+  try {
+    const result = await deployManager.restartOrRedeployByPath(targetPath, action || 'restart');
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 7. Execute Arbitrary Command
+app.post('/api/exec', async (req, res) => {
+  const { command } = req.body;
+  if (typeof command !== 'string' || !command.trim() || command.length > 10000) {
+    return res.status(400).json({ code: 1, stderr: 'A command (string, max 10000 chars) is required' });
+  }
+  try {
+    if (sshManager.isConnected) {
+      const out = await sshManager.executeCommand(command, { timeoutMs: 120000 });
+      return res.json(out);
+    }
+    const output = simulator.executeCommand(command);
+    res.json({ code: 0, stdout: output, stderr: '' });
+  } catch (err) {
+    res.status(500).json({ code: 1, stderr: err.message });
+  }
+});
+
+// 8. Notes & Saved Comments / Snippets
+const notesFilePath = path.join(__dirname, '../data/notes.json');
+
+app.get('/api/notes', (req, res) => {
+  try {
+    if (fs.existsSync(notesFilePath)) {
+      const data = JSON.parse(fs.readFileSync(notesFilePath, 'utf8'));
+      return res.json(data);
+    }
+    res.json([]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/notes', (req, res) => {
+  try {
+    const notes = req.body;
+    if (!Array.isArray(notes)) return res.status(400).json({ error: 'Expected array of notes' });
+    fs.mkdirSync(path.dirname(notesFilePath), { recursive: true });
+    fs.writeFileSync(notesFilePath, JSON.stringify(notes, null, 2), 'utf8');
+    res.json({ success: true, count: notes.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Plain Text notes.txt endpoint (VSCode-style notepad)
+const notesTxtPath = path.join(__dirname, '../data/notes.txt');
+
+app.get('/api/notes-txt', (req, res) => {
+  try {
+    if (fs.existsSync(notesTxtPath)) {
+      const text = fs.readFileSync(notesTxtPath, 'utf8');
+      return res.json({ text });
+    }
+    const initialText = `# ==========================================
+# UPTRIX SERVER NOTES & COMMENTS (notes.txt)
+# ==========================================
+# Write anything here: comments, commands, to-do items.
+# Do NOT store passwords or tokens in this file - it is saved as plain text.
+
+Apps Directory: /opt/uptrix-apps
+
+# Useful commands:
+pm2 list
+pm2 restart all
+pm2 logs
+nginx -t && systemctl reload nginx
+`;
+    fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
+    fs.writeFileSync(notesTxtPath, initialText, 'utf8');
+    res.json({ text: initialText });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/notes-txt', (req, res) => {
+  try {
+    const { text } = req.body;
+    fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
+    fs.writeFileSync(notesTxtPath, text !== undefined ? text : '', 'utf8');
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/notes-txt/append', (req, res) => {
+  try {
+    const { snippet } = req.body;
+    if (!snippet) return res.status(400).json({ error: 'Snippet is required' });
+    fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
+    let current = fs.existsSync(notesTxtPath) ? fs.readFileSync(notesTxtPath, 'utf8') : '';
+    current = current.trimEnd() + '\n\n' + snippet.trim() + '\n';
+    fs.writeFileSync(notesTxtPath, current, 'utf8');
+    res.json({ success: true, text: current });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- WebSocket Handling ---
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, 'http://localhost');
+  const type = url.searchParams.get('type') || 'metrics';
+
+  if (type === 'metrics') {
+    metricsClients.add(ws);
+    // Send immediate initial metrics
+    (async () => {
+      const data = sshManager.isConnected ? await sshManager.getMetrics() : simulator.getMetrics();
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'metrics', payload: data || simulator.getMetrics() }));
+      }
+    })();
+
+    ws.on('close', () => {
+      metricsClients.delete(ws);
+    });
+  } else if (type === 'terminal') {
+    // Interactive Terminal Session
+    if (sshManager.isConnected) {
+      sshManager.createShell({ cols: 80, rows: 24 })
+        .then((stream) => {
+          terminalClients.set(ws, stream);
+
+          stream.on('data', (chunk) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'output', data: chunk.toString() }));
+            }
+          });
+
+          stream.on('close', () => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'output', data: '\r\n\x1b[31m[Session closed]\x1b[0m\r\n' }));
+            }
+            terminalClients.delete(ws);
+          });
+
+          ws.on('message', (msg) => {
+            try {
+              const parsed = JSON.parse(msg);
+              if (parsed.type === 'input') {
+                stream.write(parsed.data);
+              } else if (parsed.type === 'resize') {
+                stream.setWindow(parsed.rows || 24, parsed.cols || 80);
+              }
+            } catch (e) {
+              stream.write(msg.toString());
+            }
+          });
+        })
+        .catch((err) => {
+          ws.send(JSON.stringify({ type: 'output', data: `\r\n\x1b[31mTerminal Error: ${err.message}\x1b[0m\r\n` }));
+        });
+    } else {
+      // Interactive Simulated Terminal
+      let currentLine = '';
+      const prompt = '\r\n\x1b[1;32mroot@uptrix-vps\x1b[0m:\x1b[1;34m/var/www\x1b[0m# ';
+      ws.send(JSON.stringify({
+        type: 'output',
+        data: '\x1b[1;36mWelcome to Uptrix Simulated Cloud Console (Ubuntu 24.04 LTS)\x1b[0m\r\nType commands like: \x1b[33mls, docker ps, uptime, free -m, uname -a\x1b[0m\r\n' + prompt
+      }));
+
+      ws.on('message', (msg) => {
+        try {
+          const parsed = JSON.parse(msg);
+          if (parsed.type === 'input') {
+            const char = parsed.data;
+            if (char === '\r' || char === '\n') {
+              const cmd = currentLine.trim();
+              currentLine = '';
+              ws.send(JSON.stringify({ type: 'output', data: '\r\n' }));
+              if (cmd) {
+                const out = simulator.executeCommand(cmd);
+                ws.send(JSON.stringify({ type: 'output', data: out.replace(/\n/g, '\r\n') + '\r\n' }));
+              }
+              ws.send(JSON.stringify({ type: 'output', data: prompt }));
+            } else if (char === '\u007f' || char === '\b') {
+              if (currentLine.length > 0) {
+                currentLine = currentLine.slice(0, -1);
+                ws.send(JSON.stringify({ type: 'output', data: '\b \b' }));
+              }
+            } else {
+              currentLine += char;
+              ws.send(JSON.stringify({ type: 'output', data: char }));
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+      });
+    }
+
+    ws.on('close', () => {
+      const stream = terminalClients.get(ws);
+      if (stream) {
+        stream.end();
+        terminalClients.delete(ws);
+      }
+    });
+  }
+});
+
+// Global safety guards: log the full stack so real bugs are not hidden, but keep the daemon alive
+// for transient SSH socket errors.
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err.stack || err.message);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection:', reason instanceof Error ? reason.stack : reason);
+});
+
+// Periodic Telemetry Broadcaster (every 2.5 seconds with in-flight protection)
+setInterval(async () => {
+  if (metricsClients.size === 0) return;
+  try {
+    const metrics = sshManager.isConnected ? await sshManager.getMetrics() : simulator.getMetrics();
+    const payload = JSON.stringify({ type: 'metrics', payload: metrics || simulator.getMetrics() });
+
+    for (const client of metricsClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(payload);
+      }
+    }
+  } catch (err) {
+    // ignore transient metrics broadcast error
+  }
+}, 2500);
+
+// --- Serve the built React UI (client/dist) from the same origin: one process, no CORS, no proxy needed ---
+const clientDist = path.resolve(__dirname, '../../client/dist');
+if (fs.existsSync(path.join(clientDist, 'index.html'))) {
+  app.use(express.static(clientDist, { index: false, maxAge: '1h' }));
+  app.get(/^\/(?!api\/|ws).*/, (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+  console.log(`🖥️  Serving UI from ${clientDist}`);
+} else {
+  console.log('ℹ️  client/dist not found - run "npm run build" in the project root to serve the UI from this server.');
+}
+
+// JSON 404 for unknown API routes + central error handler (also catches body-parser errors, e.g. too-large uploads)
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({ success: false, message: status === 413 ? 'Upload is too large' : (status < 500 ? err.message : 'Internal server error') });
+  if (status >= 500) console.error('Request error:', err.stack || err.message);
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`🚀 Uptrix Control Plane running on http://${HOST}:${PORT}`);
+  console.log(`📡 WebSocket gateway at ws://${HOST}:${PORT}/ws (login token required)`);
+  if (!authConfigured()) {
+    console.warn('⚠️  No admin password configured - nobody can log in. Run: npm run hash-password -- "your password"  and set ADMIN_PASSWORD_HASH in server/.env');
+  }
+});
+
+function shutdown(signal) {
+  console.log(`${signal} received - shutting down...`);
+  deployManager.flush();
+  sshManager.disconnect();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

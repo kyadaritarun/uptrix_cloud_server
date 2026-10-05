@@ -1,0 +1,53 @@
+# ========================================================
+# UPTRIX REPOSITORY ROOT .gitignore
+# ========================================================
+
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Environment Variables & Secrets (CRITICAL: Do NOT commit .env files)
+.env
+.env.*
+!.env.example
+*.env
+server/.env
+client/.env
+
+# Production Builds
+dist/
+dist-ssr/
+build/
+*/dist/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor & OS Files
+.vscode/
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Temporary files & storage
+.temp/
+tmp/
+scratch/
+
+# Runtime data (may contain credentials) - never commit
+server/data/*
+!server/data/.gitkeep
+*.pem
+*.key
+id_rsa*

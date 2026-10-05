@@ -1,0 +1,24 @@
+{
+  "name": "uptrix-control-plane-server",
+  "version": "1.0.0",
+  "description": "Uptrix VPS Management & Deployment Control Plane",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "hash-password": "node scripts/hash-password.js",
+    "generate-secret": "node scripts/generate-secret.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "ssh2": "^1.15.0",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

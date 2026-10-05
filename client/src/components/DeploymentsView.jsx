@@ -1,0 +1,150 @@
+import React from 'react';
+import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText } from 'lucide-react';
+
+export default function DeploymentsView({ deployments, onOpenDeploy, onAction, onOpenLogs }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+            <Rocket size={22} className="text-cyan-600 dark:text-cyan-400" />
+            App Deployments & Production Pipelines
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Deploy full web apps, APIs, and background workers directly from Git or local builds with zero manual server configuration.
+          </p>
+        </div>
+
+        <button 
+          onClick={onOpenDeploy}
+          className="whitespace-nowrap flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm shadow-indigo-500/20"
+        >
+          <Plus size={16} />
+          Deploy New App
+        </button>
+      </div>
+
+      {deployments.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800/80 flex items-center justify-center mx-auto mb-4 text-cyan-600 dark:text-cyan-400">
+            <Rocket size={28} />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">No Applications Deployed Yet</h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1.5 mb-6">
+            Deploy your first web application from GitHub or Docker with one click.
+          </p>
+          <button 
+            onClick={onOpenDeploy}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm shadow-indigo-500/20"
+          >
+            <Plus size={16} />
+            Deploy Now
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {deployments.map((app) => {
+            const isHealthy = app.status === 'healthy';
+            const isDeploying = app.status === 'deploying';
+
+            return (
+              <div 
+                key={app.id} 
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col gap-4"
+              >
+                <div className="flex flex-col lg:flex-row justify-between lg:items-center gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800/80 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shadow-sm shrink-0">
+                      <Globe size={20} />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h4 className="text-base font-bold text-slate-900 dark:text-white">{app.name}</h4>
+                        <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          isHealthy 
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60' 
+                            : isDeploying 
+                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60' 
+                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                        }`}>
+                          {isHealthy ? 'Healthy & Serving' : isDeploying ? 'Deploying...' : app.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 mt-1 flex-wrap">
+                        <span className="flex items-center gap-1 font-medium">
+                          <GitBranch size={13} className="text-slate-400" />
+                          {app.branch || 'main'}
+                        </span>
+                        <span>Type: <strong className="font-semibold text-slate-700 dark:text-slate-300">{app.type || 'Node.js'}</strong></span>
+                        <span>Port: <strong className="font-mono font-bold text-sky-600 dark:text-sky-400">{app.port || 3000}</strong></span>
+                        {app.domain && <span>Domain: <strong className="font-mono text-slate-700 dark:text-slate-300">{app.domain}</strong></span>}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button 
+                      onClick={() => onOpenLogs(app)}
+                      title="View build and runtime logs"
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700/80 transition-colors"
+                    >
+                      <FileText size={13} className="text-slate-500" />
+                      <span>Logs</span>
+                    </button>
+
+                    <button 
+                      onClick={() => onAction(app.id, 'redeploy')}
+                      title="Pull latest code from Git and rebuild"
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors"
+                    >
+                      <RotateCw size={13} className="text-sky-500" />
+                      <span>Redeploy</span>
+                    </button>
+
+                    <button 
+                      onClick={() => onAction(app.id, 'restart')}
+                      title="Restart application"
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700/80 transition-colors"
+                    >
+                      <span>Restart</span>
+                    </button>
+
+                    <button 
+                      onClick={() => onAction(app.id, 'stop')}
+                      title="Stop application"
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors"
+                    >
+                      <Square size={13} className="text-rose-500" />
+                      <span>Stop</span>
+                    </button>
+
+                    <button 
+                      onClick={() => onAction(app.id, 'delete')}
+                      title="Remove deployment"
+                      className="p-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Recent build logs snippet preview */}
+                {app.logs && app.logs.length > 0 && (
+                  <div className="bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between gap-4">
+                    <span className="truncate">
+                      {app.logs[app.logs.length - 1]}
+                    </span>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                      Last updated: {new Date(app.lastDeployed).toLocaleTimeString()}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
