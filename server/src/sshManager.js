@@ -171,7 +171,13 @@ class SSHManager {
 
     return new Promise((resolve, reject) => {
       this.conn.exec(command, (err, stream) => {
-        if (err) return reject(err);
+        if (err) {
+          if (/channel open failure|no more sessions/i.test(err.message)) {
+            console.warn('[SSH] Channel open failure - recycling connection');
+            this.reconnect();
+          }
+          return reject(err);
+        }
 
         let stdout = '';
         let stderr = '';
@@ -476,7 +482,13 @@ class SSHManager {
     }
     return new Promise((resolve, reject) => {
       this.conn.sftp((err, sftp) => {
-        if (err) return reject(err);
+        if (err) {
+          if (/channel open failure|no more sessions/i.test(err.message)) {
+            console.warn('[SSH] SFTP channel open failure - recycling connection');
+            this.reconnect();
+          }
+          return reject(err);
+        }
         const writeStream = sftp.createWriteStream(remotePath);
         writeStream.on('close', () => {
           sftp.end();
