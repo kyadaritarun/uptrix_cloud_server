@@ -16,7 +16,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
   const [gitToken, setGitToken] = useState('');
   const [branch, setBranch] = useState('main');
   const [type, setType] = useState('Node.js');
-  const [port, setPort] = useState('3000');
+  const [port, setPort] = useState('3005');
   const [buildCommand, setBuildCommand] = useState('npm install && npm run build --if-present');
   const [startCommand, setStartCommand] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,7 +44,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
   const handleTypeChange = (newType) => {
     setType(newType);
     if (newType === 'Node.js') {
-      setPort('3000');
+      setPort('3005');
       setBuildCommand('npm install && npm run build --if-present');
       setStartCommand('');
     } else if (newType === 'Python') {
@@ -56,7 +56,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
       setBuildCommand('docker build -t app .');
       setStartCommand('docker run -d -p 80:80 app');
     } else if (newType === 'Static') {
-      setPort('3000');
+      setPort('3005');
       setBuildCommand('npm install && npm run build');
       setStartCommand('');
     }
@@ -388,11 +388,14 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
               </label>
               <input
                 type="number"
-                placeholder="3000"
+                placeholder="3005"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Internal VPS port (e.g. 3005, 3002). Avoid 3000 (reserved by existing server).
+              </p>
             </div>
 
             <div>
@@ -409,15 +412,20 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                Start Command
+                Start Command {type === 'Static' && <span className="text-[10px] text-cyan-500 font-normal lowercase">(leave empty for static)</span>}
               </label>
               <input
                 type="text"
                 value={startCommand}
-                placeholder="Leave empty to auto-detect (npm start, built dist/ folder, main file...)"
+                placeholder={type === 'Static' ? "Leave empty: Uptrix automatically serves dist/ folder" : "Leave empty to auto-detect (npm start, main file...)"}
                 onChange={(e) => setStartCommand(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
+              {type === 'Static' && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Keep empty for static apps. Do not use <code>npm run dev</code> here.
+                </p>
+              )}
             </div>
           </div>
 
