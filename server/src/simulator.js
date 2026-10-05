@@ -72,6 +72,19 @@ class VPSSimulator {
       { name: 'logs', isDir: true, permissions: 'drwxr-xr-x', owner: 'www-data', size: '4.0 KB', modified: '2026-10-02 18:00', path: '/var/www/logs' },
       { name: '.env', isDir: false, permissions: '-rw-------', owner: 'root', size: '320 B', modified: '2026-09-30 08:45', path: '/var/www/.env' }
     ];
+
+    this.firewall = {
+      active: true,
+      defaultIncoming: 'deny',
+      defaultOutgoing: 'allow',
+      rules: [
+        { number: 1, to: '22/tcp', action: 'ALLOW IN', from: 'Anywhere', comment: 'OpenSSH Remote Access', isV6: false },
+        { number: 2, to: '80/tcp', action: 'ALLOW IN', from: 'Anywhere', comment: 'Nginx HTTP Edge', isV6: false },
+        { number: 3, to: '443/tcp', action: 'ALLOW IN', from: 'Anywhere', comment: 'Nginx HTTPS SSL', isV6: false },
+        { number: 4, to: '5432/tcp', action: 'ALLOW IN', from: '198.51.100.0/24', comment: 'PostgreSQL Trusted Subnet', isV6: false },
+        { number: 5, to: '22/tcp (v6)', action: 'ALLOW IN', from: 'Anywhere (v6)', comment: 'OpenSSH IPv6', isV6: true }
+      ]
+    };
   }
 
   getMetrics() {
@@ -103,7 +116,14 @@ class VPSSimulator {
       disk: {
         totalMb: 80000,
         usedMb: 24800,
-        usagePercent: 31
+        usagePercent: 31,
+        breakdown: {
+          systemMb: 14200,
+          appsMb: 6100,
+          dockerMb: 3100,
+          logsMb: 1400,
+          freeMb: 55200
+        }
       },
       loadAvg: [
         +(0.45 + Math.sin(time / 20000) * 0.15).toFixed(2),
@@ -148,6 +168,10 @@ class VPSSimulator {
           isListening: true,
           description: 'Encrypted SSH command link'
         }
+      ],
+      sessions: [
+        { user: 'root', line: 'pts/0', loginTime: 'Today 18:30', from: '203.0.113.195' },
+        { user: 'deployer', line: 'pts/1', loginTime: 'Today 20:15', from: '198.51.100.42' }
       ]
     };
   }
@@ -252,6 +276,61 @@ class VPSSimulator {
       return `import express from 'express';\nconst app = express();\napp.get('/', (req, res) => res.json({ status: 'live', vps: 'ubuntu-24.04' }));\napp.listen(3000, () => console.log('Server running on 3000'));`;
     }
     return `[simulated-bash] ${c}: executed successfully with exit code 0`;
+  }
+
+  getFirewallInfo() {
+    return {
+      active: this.firewall.active,
+      status: this.firewall.active ? 'active' : 'inactive',
+      defaultIncoming: this.firewall.defaultIncoming,
+      defaultOutgoing: this.firewall.defaultOutgoing,
+      rules: this.firewall.rules,
+      listeningPorts: [
+        { port: 22, host: '0.0.0.0', process: 'sshd', pid: '1042', isPublic: true, isLocalhost: false, isProtected: true },
+        { port: 80, host: '0.0.0.0', process: 'nginx', pid: '2050', isPublic: true, isLocalhost: false, isProtected: true },
+        { port: 443, host: '0.0.0.0', process: 'nginx', pid: '2050', isPublic: true, isLocalhost: false, isProtected: true },
+        { port: 5432, host: '0.0.0.0', process: 'postgres', pid: '3104', isPublic: true, isLocalhost: false, isProtected: true },
+        { port: 6379, host: '127.0.0.1', process: 'redis-server', pid: '4012', isPublic: false, isLocalhost: true, isProtected: true },
+        { port: 3000, host: '127.0.0.1', process: 'node', pid: '5110', isPublic: false, isLocalhost: true, isProtected: true }
+      ],
+      securityAudit: {
+        ufwEnforced: this.firewall.active,
+        sshRootLogin: 'Key-Only (Safe)',
+        sshPasswordAuth: 'Disabled (Key-Only)',
+        fail2banActive: true,
+        publicDatabases: [],
+        overallScore: this.firewall.active ? 95 : 60
+      }
+    };
+  }
+
+  toggleFirewall(enable) {
+    this.firewall.active = !!enable;
+    return { success: true };
+  }
+
+  addFirewallRule({ port, proto = 'tcp', action = 'allow', from = 'Anywhere', comment = '' }) {
+    const nextNum = (this.firewall.rules[this.firewall.rules.length - 1]?.number || 0) + 1;
+    const rule = {
+      number: nextNum,
+      to: `${port}/${proto}`,
+      action: `${action.toUpperCase()} IN`,
+      from: from || 'Anywhere',
+      comment: comment || '',
+      isV6: false
+    };
+    this.firewall.rules.push(rule);
+    return { success: true, message: `Rule #${nextNum} added` };
+  }
+
+  deleteFirewallRule(number) {
+    const num = parseInt(number, 10);
+    this.firewall.rules = this.firewall.rules.filter(r => r.number !== num);
+    return { success: true };
+  }
+
+  reloadFirewall() {
+    return { success: true, message: 'Firewall rules reloaded' };
   }
 }
 

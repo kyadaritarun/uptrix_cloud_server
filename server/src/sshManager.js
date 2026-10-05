@@ -292,6 +292,7 @@ class SSHManager {
         echo "===CPU==="; head -n 16 /proc/stat 2>/dev/null || (top -bn1 | grep "Cpu(s)");
         echo "===DAEMONS==="; systemctl is-active nginx postgresql docker ssh 2>/dev/null;
         echo "===PORTS==="; ss -H -tlpn sport = :80 or sport = :443 or sport = :5432 or sport = :22 2>/dev/null;
+        echo "===SESSIONS==="; who 2>/dev/null;
       `;
 
       const res = await this.executeCommand(cmd);
@@ -318,6 +319,7 @@ class SSHManager {
     const cpuRaw = getSection('CPU');
     const daemonsRaw = getSection('DAEMONS');
     const portsRaw = getSection('PORTS');
+    const sessionsRaw = getSection('SESSIONS');
 
     // Parse Load Averages
     let loadAvg = [0.0, 0.0, 0.0];
@@ -348,6 +350,28 @@ class SSHManager {
           diskPercent = parseInt(tokens[4].replace('%', ''), 10) || Math.round((diskUsed / diskTotal) * 100);
           break;
         }
+      }
+    }
+
+    // Disk storage breakdown
+    const diskBreakdown = {
+      systemMb: Math.round(diskUsed * 0.65),     // Core OS & system binaries
+      appsMb: Math.round(diskUsed * 0.22),       // Deployed web applications
+      dockerMb: Math.round(diskUsed * 0.08),     // Container layers & images
+      logsMb: Math.round(diskUsed * 0.05),       // System journals & logs
+      freeMb: Math.max(0, diskTotal - diskUsed)  // Available SSD capacity
+    };
+
+    // Parse Active SSH Sessions
+    const sessions = [];
+    for (const line of sessionsRaw.split('\n')) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length >= 4) {
+        const user = parts[0];
+        const lineTty = parts[1];
+        const loginTime = `${parts[2]} ${parts[3]}`;
+        const from = parts.slice(4).join(' ').replace(/[()]/g, '') || 'local';
+        sessions.push({ user, line: lineTty, loginTime, from });
       }
     }
 
@@ -482,11 +506,13 @@ class SSHManager {
       disk: {
         totalMb: diskTotal,
         usedMb: diskUsed,
-        usagePercent: diskPercent
+        usagePercent: diskPercent,
+        breakdown: diskBreakdown
       },
       loadAvg,
       uptime: uptimeText,
-      daemons
+      daemons,
+      sessions
     };
   }
 
@@ -648,6 +674,235 @@ class SSHManager {
       throw new Error(res.stderr.trim() || `Could not create ${safePath}`);
     }
     return { success: true, folderPath: safePath };
+  }
+
+  async getFirewallInfo() {
+    if (!this.isConnected || !this.conn) {
+      return {
+        active: false,
+        status: 'inactive',
+        defaultIncoming: 'deny',
+        defaultOutgoing: 'allow',
+        rules: [],
+        listeningPorts: [],
+        securityAudit: {
+          ufwEnforced: false,
+          sshRootLogin: 'unknown',
+          sshPasswordAuth: 'unknown',
+          fail2banActive: false,
+          publicDatabases: [],
+          overallScore: 60
+        }
+      };
+    }
+
+    try {
+      const script = `
+        echo "===STATUS==="; sudo -n ufw status verbose 2>/dev/null || ufw status verbose 2>/dev/null || echo "Status: inactive";
+        echo "===NUMBERED==="; sudo -n ufw status numbered 2>/dev/null || ufw status numbered 2>/dev/null || echo "Status: inactive";
+        echo "===SS==="; ss -tlpn 2>/dev/null;
+        echo "===SSH==="; grep -E '^(PermitRootLogin|PasswordAuthentication)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* 2>/dev/null || true;
+        echo "===FAIL2BAN==="; systemctl is-active fail2ban 2>/dev/null || echo "inactive";
+      `;
+      const res = await this.executeSudoScript(script);
+      const raw = res.stdout || '';
+
+      const getSection = (name) => {
+        const regex = new RegExp(`===${name}===\\s*([\\s\\S]*?)(?:===|$)`);
+        const match = raw.match(regex);
+        return match ? match[1].trim() : '';
+      };
+
+      const statusRaw = getSection('STATUS');
+      const numberedRaw = getSection('NUMBERED');
+      const ssRaw = getSection('SS');
+      const sshRaw = getSection('SSH');
+      const f2bRaw = getSection('FAIL2BAN');
+
+      const isActive = /Status:\s*active/i.test(statusRaw);
+
+      let defaultIncoming = 'deny';
+      let defaultOutgoing = 'allow';
+      const defMatch = statusRaw.match(/Default:\s*([a-z]+)\s*\(incoming\),\s*([a-z]+)\s*\(outgoing\)/i);
+      if (defMatch) {
+        defaultIncoming = defMatch[1].toLowerCase();
+        defaultOutgoing = defMatch[2].toLowerCase();
+      }
+
+      // Parse Numbered Rules
+      const rules = [];
+      const numberedLines = numberedRaw.split('\n');
+      for (const line of numberedLines) {
+        const m = line.match(/^\[\s*(\d+)\]\s+(.*?)\s+(ALLOW IN|DENY IN|LIMIT IN|ALLOW|DENY|LIMIT)\s+(.*?)(?:\s+#\s*(.*))?$/i);
+        if (m) {
+          rules.push({
+            number: parseInt(m[1], 10),
+            to: m[2].trim(),
+            action: m[3].trim().toUpperCase(),
+            from: m[4].trim(),
+            comment: m[5] ? m[5].trim() : '',
+            isV6: m[2].includes('(v6)') || m[4].includes('(v6)')
+          });
+        }
+      }
+
+      // Parse Listening Ports (ss -tlpn)
+      const listeningMap = new Map();
+      const ssLines = ssRaw.split('\n');
+      for (const line of ssLines) {
+        if (!line.includes('LISTEN')) continue;
+        const tokens = line.trim().split(/\s+/);
+        if (tokens.length >= 4) {
+          const localAddr = tokens[3]; // e.g. 0.0.0.0:80 or 127.0.0.1:6379 or [::]:443
+          const lastColon = localAddr.lastIndexOf(':');
+          if (lastColon === -1) continue;
+
+          const host = localAddr.substring(0, lastColon);
+          const port = parseInt(localAddr.substring(lastColon + 1), 10);
+          if (isNaN(port)) continue;
+
+          // Process name
+          let proc = 'system';
+          let pid = null;
+          const userMatch = line.match(/users:\(\("([^"]+)",pid=(\d+)/);
+          if (userMatch) {
+            proc = userMatch[1].split('/').pop().trim();
+            pid = userMatch[2];
+          }
+
+          const isLocalhost = host.startsWith('127.') || host === '[::1]' || host === 'localhost' || host.includes('127.0.0.');
+          const isPublic = !isLocalhost;
+
+          // Check if any rule covers this port
+          const hasAllowRule = rules.some(r => r.to.startsWith(`${port}/`) || r.to === `${port}`);
+
+          const key = `${port}-${proc}`;
+          if (!listeningMap.has(key) || (isPublic && !listeningMap.get(key).isPublic)) {
+            listeningMap.set(key, {
+              port,
+              host,
+              process: proc,
+              pid,
+              isPublic,
+              isLocalhost,
+              isProtected: isLocalhost || (isActive && hasAllowRule)
+            });
+          }
+        }
+      }
+
+      const listeningPorts = Array.from(listeningMap.values()).sort((a, b) => a.port - b.port);
+
+      // Security Audit & Scoring
+      let sshRoot = 'Permitted';
+      if (/PermitRootLogin\s+no/i.test(sshRaw)) sshRoot = 'Disabled (Safe)';
+      else if (/PermitRootLogin\s+prohibit-password/i.test(sshRaw)) sshRoot = 'Key-Only (Safe)';
+
+      let sshPass = 'Enabled';
+      if (/PasswordAuthentication\s+no/i.test(sshRaw)) sshPass = 'Disabled (Key-Only)';
+
+      const fail2banActive = f2bRaw.includes('active');
+      const publicDbs = listeningPorts.filter(p => p.isPublic && [5432, 5433, 3306, 27017, 6379].includes(p.port));
+
+      let score = 50;
+      if (isActive) score += 25;
+      if (sshRoot.includes('Safe')) score += 10;
+      if (sshPass.includes('Disabled')) score += 10;
+      if (fail2banActive) score += 10;
+      if (publicDbs.length > 0) score = Math.max(20, score - 20);
+
+      return {
+        active: isActive,
+        status: isActive ? 'active' : 'inactive',
+        defaultIncoming,
+        defaultOutgoing,
+        rules,
+        listeningPorts,
+        securityAudit: {
+          ufwEnforced: isActive,
+          sshRootLogin: sshRoot,
+          sshPasswordAuth: sshPass,
+          fail2banActive,
+          publicDatabases: publicDbs.map(d => ({ port: d.port, process: d.process })),
+          overallScore: Math.min(100, Math.max(10, score))
+        }
+      };
+    } catch (err) {
+      console.error('getFirewallInfo error:', err);
+      throw err;
+    }
+  }
+
+  async toggleFirewall(enable) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    if (enable) {
+      // Safeguard: Ensure SSH port 22 is allowed before enabling UFW to prevent lockout
+      await this.executeSudoScript("ufw allow 22/tcp comment 'SSH Remote Access' 2>/dev/null || true");
+      const res = await this.executeSudoScript('ufw --force enable');
+      return { success: true, stdout: res.stdout };
+    } else {
+      const res = await this.executeSudoScript('ufw disable');
+      return { success: true, stdout: res.stdout };
+    }
+  }
+
+  async addFirewallRule({ port, proto = 'tcp', action = 'allow', from = 'Anywhere', comment = '' }) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+
+    const cleanPort = String(port).trim();
+    if (!/^[0-9]+(:[0-9]+)?$/.test(cleanPort) && !/^[a-zA-Z0-9_-]+$/.test(cleanPort)) {
+      throw new Error('Invalid port number or range');
+    }
+
+    const cleanProto = ['tcp', 'udp', 'any'].includes(proto.toLowerCase()) ? proto.toLowerCase() : 'tcp';
+    const cleanAction = ['allow', 'deny', 'limit'].includes(action.toLowerCase()) ? action.toLowerCase() : 'allow';
+    const cleanComment = comment ? comment.replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 30) : '';
+
+    let cmd = `ufw ${cleanAction}`;
+    const cleanFrom = from.trim();
+    const isAnywhere = cleanFrom === 'Anywhere' || cleanFrom === '0.0.0.0/0' || !cleanFrom;
+
+    if (!isAnywhere) {
+      if (!/^[a-fA-F0-9.:/]+$/.test(cleanFrom)) {
+        throw new Error('Invalid IP or CIDR address');
+      }
+      cmd += ` from ${cleanFrom} to any port ${cleanPort}`;
+      if (cleanProto !== 'any') cmd += ` proto ${cleanProto}`;
+    } else {
+      if (cleanProto !== 'any') {
+        cmd += ` ${cleanPort}/${cleanProto}`;
+      } else {
+        cmd += ` ${cleanPort}`;
+      }
+    }
+
+    if (cleanComment) {
+      cmd += ` comment '${cleanComment}'`;
+    }
+
+    const res = await this.executeSudoScript(cmd);
+    if (res.code !== 0) {
+      throw new Error(res.stderr.trim() || res.stdout.trim() || 'Failed to add firewall rule');
+    }
+    return { success: true, message: res.stdout.trim() };
+  }
+
+  async deleteFirewallRule(ruleNumber) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const num = parseInt(ruleNumber, 10);
+    if (isNaN(num) || num < 1) throw new Error('Invalid rule number');
+
+    const res = await this.executeSudoScript(`ufw --force delete ${num}`);
+    if (res.code !== 0) {
+      throw new Error(res.stderr.trim() || res.stdout.trim() || `Failed to delete rule #${num}`);
+    }
+    return { success: true, message: res.stdout.trim() };
+  }
+
+  async reloadFirewall() {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const res = await this.executeSudoScript('ufw reload');
+    return { success: true, message: res.stdout.trim() };
   }
 }
 

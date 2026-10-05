@@ -361,9 +361,40 @@ echo "MISSING:$m"; echo "NODE:$(node -v 2>/dev/null)"; echo "PM2:$(command -v pm
     }
 
     // ---- 5. start the process ---------------------------------------------------------------------------
-    const startCmd = cfg.startCommand || (await this._autoStartCommand(log, cfg, dep, workDir));
-    log(`▶ Starting on port ${port}`);
+    let startCmd = (cfg.startCommand || '').trim();
     const q = shQuote(name);
+
+    if (type === 'Static') {
+      // For Static apps, built production files (dist/build) MUST be served via PM2's static server.
+      // If user typed 'npm run dev', 'npm start' or left it blank, auto-detect the static folder.
+      if (!startCmd || !startCmd.startsWith('pm2 serve')) {
+        if (startCmd) {
+          log(`ℹ️ Static app: serving built files on port ${port} via PM2 (ignoring dev command: "${startCmd}").`);
+        }
+        startCmd = await this._autoStartCommand(log, cfg, dep, workDir);
+      }
+    } else if (!startCmd) {
+      startCmd = await this._autoStartCommand(log, cfg, dep, workDir);
+    } else if (type !== 'Dockerfile' && !startCmd.startsWith('pm2 ')) {
+      // If user supplied a raw command for Node/Python/etc., wrap it in PM2 so it doesn't block SSH
+      if (startCmd.startsWith('npm start')) {
+        startCmd = `pm2 start npm --name ${q} -- start`;
+      } else if (startCmd.startsWith('npm run ')) {
+        const script = startCmd.replace(/^npm run\s+/, '').trim();
+        startCmd = `pm2 start npm --name ${q} -- run ${script}`;
+      } else if (startCmd.startsWith('node ')) {
+        const file = startCmd.replace(/^node\s+/, '').trim();
+        startCmd = `pm2 start ${shQuote(file)} --name ${q}`;
+      } else {
+        startCmd = `pm2 start "${startCmd}" --name ${q}`;
+      }
+    }
+
+    log(`▶ Starting on port ${port}`);
+    // Terminate any lingering orphaned vite/node processes from previous runs
+    await this._exec(`pkill -f "node.*vite" >/dev/null 2>&1 || true`);
+    // Free target port if an orphaned process is holding it
+    await this._exec(`fuser -k ${port}/tcp >/dev/null 2>&1 || true`);
     const startRes = await this._exec(
       `pm2 delete ${q} >/dev/null 2>&1 || true\n${startCmd}`,
       { cwd: workDir, env, timeoutMs: 3 * 60 * 1000 }
@@ -474,7 +505,8 @@ app.listen(PORT, '0.0.0.0', () => console.log('Listening on port ' + PORT));
     const q = shQuote(dep.name);
     const det = await this._exec(`
 node -e 'try{const p=require("./package.json");console.log("PKG:"+JSON.stringify({scripts:p.scripts||{},main:p.main||""}))}catch(e){}' 2>/dev/null
-for d in dist build out; do [ -f "$d/index.html" ] && { echo "STATICDIR:$d"; break; }; done
+for d in dist build out public; do [ -f "$d/index.html" ] && { echo "STATICDIR:$d"; break; }; done
+for d in dist build out; do [ -d "$d" ] && { echo "STATICDIR_FALLBACK:$d"; break; }; done
 [ -f index.html ] && echo "ROOTHTML:1"
 for f in server.js index.js app.js main.js; do [ -f "$f" ] && { echo "ENTRY:$f"; break; }; done
 for f in main.py app.py server.py; do [ -f "$f" ] && { echo "PYENTRY:$f"; break; }; done
@@ -482,7 +514,7 @@ true`, { cwd: workDir });
     const out = det.stdout;
     let pkg = { scripts: {}, main: '' };
     try { pkg = JSON.parse(out.match(/PKG:(.*)/)?.[1] || '{}'); pkg.scripts = pkg.scripts || {}; } catch { /* no package.json */ }
-    const staticDir = out.match(/STATICDIR:(\S+)/)?.[1];
+    const staticDir = out.match(/STATICDIR:(\S+)/)?.[1] || out.match(/STATICDIR_FALLBACK:(\S+)/)?.[1];
     const rootHtml = /ROOTHTML:1/.test(out);
     const entry = out.match(/ENTRY:(\S+)/)?.[1];
     const pyEntry = out.match(/PYENTRY:(\S+)/)?.[1];

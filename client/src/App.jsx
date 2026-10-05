@@ -8,6 +8,7 @@ import TestServersView from './components/TestServersView';
 import DeploymentsView from './components/DeploymentsView';
 import TerminalView from './components/TerminalView';
 import ProcessesView from './components/ProcessesView';
+import FirewallSecurityView from './components/FirewallSecurityView';
 import FileManagerView from './components/FileManagerView';
 import NotesView from './components/NotesView';
 import ConnectModal from './components/ConnectModal';
@@ -546,6 +547,14 @@ export default function App({ onLogout }) {
             />
           )}
 
+          {/* TAB: FIREWALL & PORT SECURITY */}
+          {currentTab === 'security' && (
+            <FirewallSecurityView 
+              vpsStatus={vpsStatus} 
+              showNotification={showNotification}
+            />
+          )}
+
           {/* TAB 6: FILE MANAGER & CODE EDITOR */}
           {currentTab === 'files' && (
             <FileManagerView />
@@ -585,6 +594,7 @@ export default function App({ onLogout }) {
         isOpen={isDeployOpen} 
         onClose={() => setDeployOpen(false)} 
         onDeploy={handleDeployApp}
+        existingDeployments={deployments}
       />
 
       <LogsModal 

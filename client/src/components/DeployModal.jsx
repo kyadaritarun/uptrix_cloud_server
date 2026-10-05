@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { X, Rocket, GitBranch, Globe, Folder, Key, UploadCloud, CheckCircle2, FileArchive, FolderTree, Sliders, ChevronDown, ChevronRight } from 'lucide-react';
+import { X, Rocket, GitBranch, Globe, Folder, Key, UploadCloud, CheckCircle2, FileArchive, FolderTree, Sliders, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 
-export default function DeployModal({ isOpen, onClose, onDeploy }) {
+export default function DeployModal({ isOpen, onClose, onDeploy, existingDeployments = [] }) {
   const [sourceType, setSourceType] = useState('git'); // 'git' or 'zip'
   const [selectedFile, setSelectedFile] = useState(null);
   const [zipBase64, setZipBase64] = useState('');
@@ -223,6 +223,14 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
                 required
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
+              {existingDeployments?.find((d) => d.name?.toLowerCase() === (name || '').trim().toLowerCase()) && (
+                <div className="flex items-start gap-2 p-2.5 mt-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-200">
+                  <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-500" />
+                  <span>
+                    An app named <strong>"{name}"</strong> is already deployed! Deploying with this exact name will <strong>replace / overwrite</strong> it. To run frontend and backend side-by-side, give each a unique name (e.g. <code>{name}-backend</code> or <code>{name}-api</code>).
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Domain input */}
@@ -254,9 +262,34 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
                 onChange={(e) => setDeployPath(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
-              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Defaults to <code>/opt/uptrix-apps/&lt;name&gt;</code>.
-              </span>
+              {(() => {
+                const cleanRepo = (repoUrl || '').trim().replace(/\.git$/, '');
+                if (!cleanRepo) return null;
+                const existingClone = existingDeployments?.find((d) => d.repoUrl && d.repoUrl.replace(/\.git$/, '') === cleanRepo);
+                if (!existingClone) return null;
+                const sharedPath = existingClone.deployPath || `/opt/uptrix-apps/${existingClone.name}`;
+                if (deployPath === sharedPath) {
+                  return (
+                    <span className="block text-xs text-emerald-600 dark:text-emerald-400 mt-1 font-medium">
+                      ✓ Sharing repository folder <code>{sharedPath}</code> with <strong>{existingClone.name}</strong> (no duplicate folder!).
+                    </span>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setDeployPath(sharedPath)}
+                    className="mt-1.5 text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium text-left"
+                  >
+                    📁 Click here to share existing folder <code>{sharedPath}</code> (monorepo — avoids creating a 2nd folder!)
+                  </button>
+                );
+              })()}
+              {!deployPath && (
+                <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Defaults to <code>/opt/uptrix-apps/&lt;name&gt;</code>.
+                </span>
+              )}
             </div>
 
             {/* Subdirectory / Subfolder */}
@@ -272,8 +305,11 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
               <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                For monorepos (e.g. <code>server</code> or <code>api</code>), enter the folder name here.
+                For monorepos (e.g. <code>server</code> or <code>client</code>), enter the folder name here.
               </span>
+              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1 font-medium">
+                💡 <strong>Tip for Monorepos:</strong> To run both <code>client</code> and <code>server</code> simultaneously, deploy them as two separate apps with unique <strong>Application Names</strong> (e.g. <code>cloud-client</code> and <code>cloud-server</code>) and different ports!
+              </p>
             </div>
 
             {/* Environment Variables (.env) */}
@@ -396,6 +432,18 @@ export default function DeployModal({ isOpen, onClose, onDeploy }) {
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                 Internal VPS port (e.g. 3005, 3002). Avoid 3000 (reserved by existing server).
               </p>
+              {(() => {
+                const conflict = existingDeployments?.find((d) => String(d.port) === String(port)?.trim() && d.name?.toLowerCase() !== (name || '').trim().toLowerCase());
+                if (!conflict) return null;
+                return (
+                  <div className="flex items-start gap-2 p-2.5 mt-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-xs text-rose-800 dark:text-rose-200">
+                    <AlertTriangle size={15} className="shrink-0 mt-0.5 text-rose-500" />
+                    <span>
+                      Port <strong>{port}</strong> is already used by <strong>"{conflict.name}"</strong>. Please choose a different port (e.g. 5001 or 3006) to avoid collision.
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

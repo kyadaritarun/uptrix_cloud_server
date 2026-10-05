@@ -531,6 +531,68 @@ app.post('/api/notes-txt/append', (req, res) => {
   }
 });
 
+// 9. Firewall & Port Security
+app.get('/api/firewall', async (req, res) => {
+  try {
+    const info = sshManager.isConnected
+      ? await sshManager.getFirewallInfo()
+      : simulator.getFirewallInfo();
+    res.json(info);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/firewall/toggle', async (req, res) => {
+  try {
+    const { enable } = req.body;
+    const result = sshManager.isConnected
+      ? await sshManager.toggleFirewall(enable)
+      : simulator.toggleFirewall(enable);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/firewall/rules', async (req, res) => {
+  try {
+    const { port, proto, action, from, comment } = req.body;
+    if (!port) {
+      return res.status(400).json({ error: 'Port or service is required' });
+    }
+    const result = sshManager.isConnected
+      ? await sshManager.addFirewallRule({ port, proto, action, from, comment })
+      : simulator.addFirewallRule({ port, proto, action, from, comment });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/firewall/rules/:number', async (req, res) => {
+  try {
+    const { number } = req.params;
+    const result = sshManager.isConnected
+      ? await sshManager.deleteFirewallRule(number)
+      : simulator.deleteFirewallRule(number);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/firewall/reload', async (req, res) => {
+  try {
+    const result = sshManager.isConnected
+      ? await sshManager.reloadFirewall()
+      : simulator.reloadFirewall();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // --- WebSocket Handling ---
 
 wss.on('connection', (ws, req) => {
