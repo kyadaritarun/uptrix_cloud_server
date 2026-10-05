@@ -7,6 +7,17 @@ export const clearToken = () => sessionStorage.removeItem(KEY);
 
 /** WebSocket URL that carries the login token (browsers cannot set headers on WebSockets). */
 export function wsUrl(type) {
+  const wsBase = (import.meta.env.VITE_WS_URL || '').replace(/\/+$/, '');
+  const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+  
+  if (wsBase) {
+    return `${wsBase}/ws?type=${type}&token=${encodeURIComponent(getToken())}`;
+  }
+  if (apiBase) {
+    const wsFromApi = apiBase.replace(/^http/i, 'ws');
+    return `${wsFromApi}/ws?type=${type}&token=${encodeURIComponent(getToken())}`;
+  }
+
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/ws?type=${type}&token=${encodeURIComponent(getToken())}`;
 }
@@ -21,9 +32,16 @@ export function installAuthFetch() {
   const original = window.fetch.bind(window);
 
   window.fetch = async (input, init = {}) => {
-    const url = typeof input === 'string' ? input : input?.url || '';
-    const isApi = url.startsWith('/api/');
-    const isLogin = url.startsWith('/api/auth/login');
+    let url = typeof input === 'string' ? input : input?.url || '';
+    const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+    const isApi = url.startsWith('/api/') || (apiBase && url.startsWith(`${apiBase}/api/`));
+    const isLogin = url.includes('/api/auth/login');
+
+    if (apiBase && typeof input === 'string' && input.startsWith('/api/')) {
+      input = `${apiBase}${input}`;
+      url = input;
+    }
 
     if (isApi && !isLogin) {
       const headers = new Headers(init.headers || {});
