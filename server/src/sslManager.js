@@ -202,6 +202,7 @@ class SSLManager {
       ufw allow 443/tcp comment 'Nginx HTTPS SSL' 2>/dev/null || true
 
       certbot --nginx -d ${cleanDomain} ${emailFlag} --agree-tos --non-interactive ${redirectFlag} --keep-until-expiring
+      certbot install --cert-name ${cleanDomain} --nginx ${redirectFlag} --non-interactive 2>/dev/null || true
 
       nginx -t && (systemctl reload nginx || nginx -s reload)
     `;
