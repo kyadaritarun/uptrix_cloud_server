@@ -85,6 +85,61 @@ class VPSSimulator {
         { number: 5, to: '22/tcp (v6)', action: 'ALLOW IN', from: 'Anywhere (v6)', comment: 'OpenSSH IPv6', isV6: true }
       ]
     };
+
+    this.sslCertificates = [
+      {
+        name: 'uptrix.io',
+        domains: ['uptrix.io', 'www.uptrix.io'],
+        primaryDomain: 'uptrix.io',
+        serialNumber: '57a0de950fae1471ace6037cf8d02e975bd',
+        keyType: 'ECDSA',
+        expiryDate: '2026-12-30 04:10:55+00:00',
+        validity: 'VALID: 85 days',
+        daysRemaining: 85,
+        isExpired: false,
+        certPath: '/etc/letsencrypt/live/uptrix.io/fullchain.pem',
+        keyPath: '/etc/letsencrypt/live/uptrix.io/privkey.pem',
+        issuer: "Let's Encrypt",
+        hasHttps: true
+      },
+      {
+        name: 'api.uptrix.io',
+        domains: ['api.uptrix.io'],
+        primaryDomain: 'api.uptrix.io',
+        serialNumber: '588d729904c362740a9a4e3b18d256b2f19',
+        keyType: 'ECDSA',
+        expiryDate: '2027-01-02 03:43:53+00:00',
+        validity: 'VALID: 88 days',
+        daysRemaining: 88,
+        isExpired: false,
+        certPath: '/etc/letsencrypt/live/api.uptrix.io/fullchain.pem',
+        keyPath: '/etc/letsencrypt/live/api.uptrix.io/privkey.pem',
+        issuer: "Let's Encrypt",
+        hasHttps: true
+      },
+      {
+        name: 'preview.dev',
+        domains: ['preview.dev'],
+        primaryDomain: 'preview.dev',
+        serialNumber: '6efae723804f7cd810a7bc1df2952c91757',
+        keyType: 'ECDSA',
+        expiryDate: '2026-10-14 00:00:00+00:00',
+        validity: 'VALID: 8 days',
+        daysRemaining: 8,
+        isExpired: false,
+        certPath: '/etc/letsencrypt/live/preview.dev/fullchain.pem',
+        keyPath: '/etc/letsencrypt/live/preview.dev/privkey.pem',
+        issuer: "Let's Encrypt",
+        hasHttps: true
+      }
+    ];
+
+    this.discoveredDomains = [
+      { domain: 'uptrix.io', hasSsl: true, certName: 'uptrix.io', daysRemaining: 85, status: 'active' },
+      { domain: 'api.uptrix.io', hasSsl: true, certName: 'api.uptrix.io', daysRemaining: 88, status: 'active' },
+      { domain: 'preview.dev', hasSsl: true, certName: 'preview.dev', daysRemaining: 8, status: 'expiring_soon' },
+      { domain: 'demo.localapp.io', hasSsl: false, certName: null, daysRemaining: null, status: 'unsecured' }
+    ];
   }
 
   getMetrics() {
@@ -332,6 +387,144 @@ class VPSSimulator {
   reloadFirewall() {
     return { success: true, message: 'Firewall rules reloaded' };
   }
+
+  getSslInfo() {
+    let validCerts = 0;
+    let expiringSoon = 0;
+    let expiredCerts = 0;
+
+    for (const c of this.sslCertificates) {
+      if (c.isExpired) expiredCerts++;
+      else if (c.daysRemaining <= 14) {
+        expiringSoon++;
+        validCerts++;
+      } else {
+        validCerts++;
+      }
+    }
+
+    return {
+      certbotInstalled: true,
+      nginxInstalled: true,
+      autoRenewActive: true,
+      certificates: this.sslCertificates,
+      domains: this.discoveredDomains,
+      stats: {
+        totalCerts: this.sslCertificates.length,
+        validCerts,
+        expiringSoon,
+        expiredCerts,
+        totalDomains: this.discoveredDomains.length,
+        securedDomains: this.discoveredDomains.filter((d) => d.hasSsl).length
+      }
+    };
+  }
+
+  issueCertificate({ domain, email, forceRedirect = true }) {
+    const cleanDomain = String(domain || '').trim().toLowerCase();
+    const existing = this.sslCertificates.find((c) => c.primaryDomain === cleanDomain);
+
+    if (existing) {
+      existing.daysRemaining = 90;
+      existing.expiryDate = new Date(Date.now() + 90 * 86400000).toISOString().replace('T', ' ').slice(0, 19) + '+00:00';
+      existing.isExpired = false;
+      existing.hasHttps = true;
+    } else {
+      const newCert = {
+        name: cleanDomain,
+        domains: [cleanDomain],
+        primaryDomain: cleanDomain,
+        serialNumber: Math.random().toString(16).slice(2, 14),
+        keyType: 'ECDSA',
+        expiryDate: new Date(Date.now() + 90 * 86400000).toISOString().replace('T', ' ').slice(0, 19) + '+00:00',
+        validity: 'VALID: 90 days',
+        daysRemaining: 90,
+        isExpired: false,
+        certPath: `/etc/letsencrypt/live/${cleanDomain}/fullchain.pem`,
+        keyPath: `/etc/letsencrypt/live/${cleanDomain}/privkey.pem`,
+        issuer: "Let's Encrypt",
+        hasHttps: true
+      };
+      this.sslCertificates.unshift(newCert);
+
+      const domIndex = this.discoveredDomains.findIndex((d) => d.domain === cleanDomain);
+      if (domIndex >= 0) {
+        this.discoveredDomains[domIndex].hasSsl = true;
+        this.discoveredDomains[domIndex].certName = cleanDomain;
+        this.discoveredDomains[domIndex].daysRemaining = 90;
+        this.discoveredDomains[domIndex].status = 'active';
+      } else {
+        this.discoveredDomains.push({
+          domain: cleanDomain,
+          hasSsl: true,
+          certName: cleanDomain,
+          daysRemaining: 90,
+          status: 'active'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      domain: cleanDomain,
+      message: `SSL certificate issued and HTTPS configured for ${cleanDomain}`
+    };
+  }
+
+  renewCertificate(certName = null) {
+    if (certName) {
+      const cert = this.sslCertificates.find((c) => c.name === certName);
+      if (cert) {
+        cert.daysRemaining = 90;
+        cert.isExpired = false;
+        cert.validity = 'VALID: 90 days';
+      }
+    } else {
+      for (const c of this.sslCertificates) {
+        c.daysRemaining = 90;
+        c.isExpired = false;
+        c.validity = 'VALID: 90 days';
+      }
+    }
+    return { success: true, message: 'Simulated certificates renewed.' };
+  }
+
+  installCertbot() {
+    return { success: true, message: 'Certbot and Nginx plugin ready.' };
+  }
+
+  testDomainDns(domain) {
+    return { success: true, passed: true, output: `Domain ${domain} points successfully to server IP.` };
+  }
+
+  deleteCertificate(certName) {
+    const cleanName = String(certName || '').trim().toLowerCase();
+    this.sslCertificates = this.sslCertificates.filter((c) => c.name !== cleanName && c.primaryDomain !== cleanName);
+    for (const d of this.discoveredDomains) {
+      if (d.certName === cleanName || d.domain === cleanName) {
+        d.hasSsl = false;
+        d.certName = null;
+        d.daysRemaining = null;
+        d.status = 'unsecured';
+      }
+    }
+    return {
+      success: true,
+      message: `SSL certificate for "${cleanName}" deleted successfully.`
+    };
+  }
+
+  deleteHostDomain(domain) {
+    const cleanDomain = String(domain || '').trim().toLowerCase();
+    this.discoveredDomains = this.discoveredDomains.filter((d) => d.domain !== cleanDomain);
+    this.sslCertificates = this.sslCertificates.filter((c) => c.primaryDomain !== cleanDomain && c.name !== cleanDomain);
+    return {
+      success: true,
+      domain: cleanDomain,
+      message: `Domain configuration for "${cleanDomain}" deleted successfully.`
+    };
+  }
 }
 
 export const simulator = new VPSSimulator();
+

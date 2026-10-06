@@ -9,6 +9,7 @@ import DeploymentsView from './components/DeploymentsView';
 import TerminalView from './components/TerminalView';
 import ProcessesView from './components/ProcessesView';
 import FirewallSecurityView from './components/FirewallSecurityView';
+import SslCertificatesView from './components/SslCertificatesView';
 import FileManagerView from './components/FileManagerView';
 import NotesView from './components/NotesView';
 import ConnectModal from './components/ConnectModal';
@@ -550,6 +551,14 @@ export default function App({ onLogout }) {
           {/* TAB: FIREWALL & PORT SECURITY */}
           {currentTab === 'security' && (
             <FirewallSecurityView 
+              vpsStatus={vpsStatus} 
+              showNotification={showNotification}
+            />
+          )}
+
+          {/* TAB: SSL CERTIFICATES & HTTPS */}
+          {currentTab === 'ssl' && (
+            <SslCertificatesView 
               vpsStatus={vpsStatus} 
               showNotification={showNotification}
             />

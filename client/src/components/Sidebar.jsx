@@ -7,7 +7,8 @@ import {
   FolderTree, 
   FileText,
   Wifi,
-  ShieldCheck
+  ShieldCheck,
+  Lock
 } from 'lucide-react';
 
 export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }) {
@@ -16,9 +17,10 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
     { id: 'deployments', label: 'Deployments', icon: Rocket },
     { id: 'terminal', label: 'Web Terminal', icon: Terminal },
     { id: 'processes', label: 'Processes & Services', icon: Cpu },
-    { id: 'security', label: 'Firewall & Security', icon: ShieldCheck, badge: 'UFW' },
+    { id: 'security', label: 'Firewall & Security', icon: ShieldCheck },
+    { id: 'ssl', label: 'SSL Certificates', icon: Lock },
     { id: 'files', label: 'File Manager', icon: FolderTree },
-    { id: 'notes', label: 'notes.txt', icon: FileText, badge: 'TXT' },
+    { id: 'notes', label: 'notes.txt', icon: FileText },
   ];
 
   return (
@@ -62,7 +64,7 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
                 <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded tracking-wide border ${
                   item.badge === 'Docker'
                     ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60'
-                    : (item.badge === 'UFW'
+                    : (item.badge === 'UFW' || item.badge === 'HTTPS'
                         ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
                         : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60')
                 }`}>

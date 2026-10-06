@@ -15,6 +15,7 @@ import { dockerManager } from './dockerManager.js';
 import { deployManager } from './deployManager.js';
 import { ValidationError } from './validate.js';
 import { simulator } from './simulator.js';
+import { sslManager } from './sslManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -592,6 +593,102 @@ app.post('/api/firewall/reload', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// 10. SSL Certificates & HTTPS (Certbot / Let's Encrypt / Nginx)
+app.get('/api/ssl', async (req, res) => {
+  try {
+    const info = sshManager.isConnected
+      ? await sslManager.getSslInfo()
+      : simulator.getSslInfo();
+    res.json(info);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ssl/issue', async (req, res) => {
+  try {
+    const { domain, email, forceRedirect } = req.body;
+    if (!domain) {
+      return res.status(400).json({ error: 'Domain is required' });
+    }
+    const result = sshManager.isConnected
+      ? await sslManager.issueCertificate({ domain, email, forceRedirect })
+      : simulator.issueCertificate({ domain, email, forceRedirect });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ssl/renew', async (req, res) => {
+  try {
+    const { certName } = req.body;
+    const result = sshManager.isConnected
+      ? await sslManager.renewCertificate(certName)
+      : simulator.renewCertificate(certName);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ssl/install-certbot', async (req, res) => {
+  try {
+    const result = sshManager.isConnected
+      ? await sslManager.installCertbot()
+      : simulator.installCertbot();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ssl/test-domain', async (req, res) => {
+  try {
+    const { domain } = req.body;
+    if (!domain) {
+      return res.status(400).json({ error: 'Domain is required' });
+    }
+    const result = sshManager.isConnected
+      ? await sslManager.testDomainDns(domain)
+      : simulator.testDomainDns(domain);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/ssl/certificates/:certName', async (req, res) => {
+  try {
+    const { certName } = req.params;
+    if (!certName) {
+      return res.status(400).json({ error: 'Certificate name is required' });
+    }
+    const result = sshManager.isConnected
+      ? await sslManager.deleteCertificate(certName)
+      : simulator.deleteCertificate(certName);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/ssl/domains/:domain', async (req, res) => {
+  try {
+    const { domain } = req.params;
+    if (!domain) {
+      return res.status(400).json({ error: 'Domain is required' });
+    }
+    const result = sshManager.isConnected
+      ? await sslManager.deleteHostDomain(domain)
+      : simulator.deleteHostDomain(domain);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 
 // --- WebSocket Handling ---
 
