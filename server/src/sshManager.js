@@ -165,7 +165,7 @@ class SSHManager {
     this.isConnecting = false;
   }
 
-  executeCommand(command, { timeoutMs = 0 } = {}) {
+  executeCommand(command, { timeoutMs = 0, stdin = null } = {}) {
     if (!this.isConnected || !this.conn) {
       return Promise.reject(new Error('VPS is not connected'));
     }
@@ -210,6 +210,15 @@ class SSHManager {
         stream.stderr.on('data', (data) => {
           stderr += data.toString();
         });
+
+        if (stdin !== null && stdin !== undefined) {
+          try {
+            stream.write(stdin);
+            stream.end();
+          } catch (e) {
+            // ignore
+          }
+        }
       });
     });
   }
@@ -234,8 +243,11 @@ class SSHManager {
     if (!this.config.password) {
       return this.executeCommand(`sudo -n bash -c ${body}`, opts);
     }
-    const pw = `"$(echo ${b64(this.config.password)} | base64 -d)"`;
-    return this.executeCommand(`printf '%s\\n' ${pw} | sudo -S -p '' bash -c ${body}`, opts);
+    // Securely deliver password via stream stdin so it never appears in process arguments or ps
+    return this.executeCommand(`sudo -S -p '' bash -c ${body}`, {
+      ...opts,
+      stdin: `${this.config.password}\n`
+    });
   }
 
   /**
@@ -519,7 +531,7 @@ class SSHManager {
   async getProcesses() {
     if (!this.isConnected || !this.conn) return [];
     try {
-      const res = await this.executeCommand('ps -eo pid,user,%cpu,%mem,comm,args --sort=-%cpu | head -n 30');
+      const res = await this.executeCommand('ps -eo pid,user,%cpu,%mem,comm,args --sort=-%cpu | head -n 40');
       const lines = res.stdout.trim().split('\n');
       if (lines.length <= 1) return [];
 
@@ -533,7 +545,13 @@ class SSHManager {
           command: parts[4],
           args: parts.slice(5).join(' ')
         };
-      });
+      }).filter(p => {
+        // Exclude ephemeral internal monitoring probes so dashboard reflects real applications
+        if (p.command === 'ps' && (p.args.includes('--sort=-%cpu') || p.args.includes('-eo'))) return false;
+        if (p.command === 'head' && p.args.includes('-n')) return false;
+        if (p.args.includes('sudo -S') || p.args.includes('base64 -d')) return false;
+        return true;
+      }).slice(0, 30);
     } catch (e) {
       return [];
     }
