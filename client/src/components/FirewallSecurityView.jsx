@@ -26,6 +26,7 @@ import {
 export default function FirewallSecurityView({ vpsStatus, showNotification }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [search, setSearch] = useState('');
@@ -44,23 +45,35 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
     comment: 'Web HTTP Traffic'
   });
 
-  const fetchFirewall = async () => {
+  const fetchFirewall = async (isManual = false) => {
+    if (isManual) setRefreshing(true);
     try {
       const res = await fetch('/api/firewall');
       if (!res.ok) throw new Error('Failed to fetch firewall data');
       const json = await res.json();
       setData(json);
+
+      // If VPS has no active UFW rules yet but has active listening sockets,
+      // default the view to the sockets tab on initial load so user sees open ports immediately
+      if (!data && (json.rules?.length === 0) && (json.listeningPorts?.length > 0)) {
+        setActiveTab('sockets');
+      }
+
+      if (isManual && showNotification) {
+        showNotification('Firewall & port security scan updated!');
+      }
     } catch (err) {
       console.error('Firewall fetch error:', err);
       if (showNotification) showNotification(`Firewall error: ${err.message}`);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
     fetchFirewall();
-  }, []);
+  }, [vpsStatus?.connected, vpsStatus?.isDemo]);
 
   const handleToggle = async () => {
     if (!data) return;
@@ -210,6 +223,14 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
     return matchesSearch;
   });
 
+  const filteredSockets = listening.filter(s => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return String(s.port).includes(q) ||
+      (s.process && s.process.toLowerCase().includes(q)) ||
+      (s.host && s.host.toLowerCase().includes(q));
+  });
+
   return (
     <div className="flex flex-col gap-6">
       {/* 1. Master Firewall Control Header */}
@@ -247,13 +268,23 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
         {/* Master Action Controls */}
         <div className="flex items-center gap-3 w-full md:w-auto flex-wrap">
           <button
+            onClick={() => fetchFirewall(true)}
+            disabled={refreshing || loading}
+            title="Refresh port scan and firewall audit"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+            <span>Scan / Refresh</span>
+          </button>
+
+          <button
             onClick={handleReload}
             disabled={reloading || !isUfwActive}
             title="Reload UFW packet filter tables"
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
           >
-            <RefreshCw size={14} className={reloading ? 'animate-spin' : ''} />
-            <span>Reload</span>
+            <Layers size={14} className={reloading ? 'animate-spin' : ''} />
+            <span>Reload UFW</span>
           </button>
 
           <button
@@ -432,20 +463,20 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
             </button>
           </div>
 
-          {/* Search & Action Filter (When on Rules tab) */}
-          {activeTab === 'rules' && (
-            <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
-              <div className="relative flex-1 sm:w-48">
-                <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Filter rules..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
-                />
-              </div>
+          {/* Search & Action Filter (Available for both tabs) */}
+          <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
+            <div className="relative flex-1 sm:w-56">
+              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder={activeTab === 'rules' ? "Filter rules by port/action/comment..." : "Filter sockets by port/process/IP..."}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
 
+            {activeTab === 'rules' && (
               <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs">
                 {['all', 'allow', 'deny', 'limit'].map((f) => (
                   <button
@@ -461,15 +492,15 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* 4A. TAB 1: ACTIVE FIREWALL RULES TABLE */}
         {activeTab === 'rules' && (
           <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800/80">
             {filteredRules.length === 0 ? (
-              <div className="py-12 text-center flex flex-col items-center justify-center">
+              <div className="py-12 text-center flex flex-col items-center justify-center px-4">
                 <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-3">
                   <Shield size={22} />
                 </div>
@@ -477,9 +508,31 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1 mb-4">
                   {isUfwActive 
                     ? 'All incoming traffic not explicitly permitted will be dropped by default.'
-                    : 'The firewall is currently inactive. Add rules and enable UFW to secure your ports.'}
+                    : 'The firewall is currently inactive. Inbound and outbound ports are directly reachable on the host.'}
                 </p>
-                <div className="flex items-center gap-2">
+
+                {listening.length > 0 && (
+                  <div className="mb-5 p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/80 max-w-md text-left flex items-start gap-3 shadow-xs">
+                    <Activity size={17} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                        {listening.length} live network services are listening on this VPS
+                      </p>
+                      <p className="text-[11px] text-indigo-700/80 dark:text-indigo-400/90 mt-0.5">
+                        Your server has {listening.length} active sockets (SSH, Nginx, PostgreSQL, Redis, etc.). View them under the Live Listening Sockets tab to inspect ports or generate rules with 1 click.
+                      </p>
+                      <button
+                        onClick={() => setActiveTab('sockets')}
+                        className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors"
+                      >
+                        <Activity size={13} />
+                        <span>View {listening.length} Live Open Ports →</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 flex-wrap justify-center">
                   <button
                     onClick={() => {
                       applyPreset(presets[0]); // HTTP
@@ -497,6 +550,12 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                     className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                   >
                     Allow SSH (22)
+                  </button>
+                  <button
+                    onClick={() => setIsModalOpen(true)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    + Custom Rule
                   </button>
                 </div>
               </div>
@@ -586,19 +645,35 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
         {/* 4B. TAB 2: LIVE OPEN SOCKETS VS FIREWALL MATRIX */}
         {activeTab === 'sockets' && (
           <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800/80">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-bold">
-                  <th className="py-3 px-4">Port</th>
-                  <th className="py-3 px-4">Process / Daemon</th>
-                  <th className="py-3 px-4">PID</th>
-                  <th className="py-3 px-4">Bind Interface</th>
-                  <th className="py-3 px-4">Exposure & Protection</th>
-                  <th className="py-3 px-4 text-right">Rule Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs font-mono">
-                {listening.map((socket, idx) => (
+            {filteredSockets.length === 0 ? (
+              <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-xs flex flex-col items-center justify-center">
+                <Activity size={24} className="text-slate-400 mb-2" />
+                <p className="font-semibold text-slate-700 dark:text-slate-300">
+                  {search ? `No open sockets matching "${search}"` : 'No listening sockets discovered on host.'}
+                </p>
+                {search && (
+                  <button
+                    onClick={() => setSearch('')}
+                    className="mt-2 text-indigo-600 dark:text-indigo-400 text-xs font-bold hover:underline"
+                  >
+                    Clear search filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-bold">
+                    <th className="py-3 px-4">Port</th>
+                    <th className="py-3 px-4">Process / Daemon</th>
+                    <th className="py-3 px-4">PID</th>
+                    <th className="py-3 px-4">Bind Interface</th>
+                    <th className="py-3 px-4">Exposure & Protection</th>
+                    <th className="py-3 px-4 text-right">Rule Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs font-mono">
+                  {filteredSockets.map((socket, idx) => (
                   <tr key={`${socket.port}-${socket.process}-${idx}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors">
                     <td className="py-3 px-4">
                       <strong className="text-slate-900 dark:text-white font-extrabold text-sm">
@@ -661,8 +736,9 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
+          )}
+        </div>
+      )}
       </div>
 
       {/* 5. ADD FIREWALL RULE MODAL */}
