@@ -16,6 +16,7 @@ import { deployManager } from './deployManager.js';
 import { ValidationError } from './validate.js';
 import { simulator } from './simulator.js';
 import { sslManager } from './sslManager.js';
+import { totpManager } from './totp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,15 +104,91 @@ app.post('/api/auth/login', (req, res) => {
     recordLoginFailure(ip);
     return res.status(401).json({ success: false, message: 'Invalid username or password.' });
   }
+
+  // If Two-Factor Authentication is enabled, issue a temporary verification token
+  if (totpManager.is2FAEnabled()) {
+    const tempToken = signToken({ sub: username, stage: '2fa_pending' }, 300); // 5 minutes
+    return res.json({
+      success: true,
+      require2fa: true,
+      tempToken,
+      username
+    });
+  }
+
   clearLoginFailures(ip);
   const token = signToken({ sub: username });
   res.json({ success: true, token, username, expiresInHours: config.auth.sessionHours });
+});
+
+app.post('/api/auth/verify-2fa', (req, res) => {
+  const { tempToken, code } = req.body || {};
+  if (!tempToken || !code) {
+    return res.status(400).json({ success: false, message: 'Verification code and temporary session are required.' });
+  }
+  const payload = verifyToken(tempToken);
+  if (!payload || payload.stage !== '2fa_pending' || !payload.sub) {
+    return res.status(401).json({ success: false, message: 'Your login verification session has expired. Please sign in again.' });
+  }
+
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const wait = loginBlocked(ip);
+  if (wait) {
+    res.setHeader('Retry-After', String(wait));
+    return res.status(429).json({ success: false, message: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` });
+  }
+
+  const valid = totpManager.verifyLogin(code);
+  if (!valid) {
+    recordLoginFailure(ip);
+    return res.status(401).json({ success: false, message: 'Invalid 6-digit authenticator code or recovery code.' });
+  }
+
+  clearLoginFailures(ip);
+  const token = signToken({ sub: payload.sub });
+  res.json({ success: true, token, username: payload.sub, expiresInHours: config.auth.sessionHours });
 });
 
 // Everything below this line requires a valid "Authorization: Bearer <token>" header.
 app.use('/api', requireAuth);
 
 app.get('/api/auth/me', (req, res) => res.json({ username: req.user.sub }));
+
+// Two-Factor Authentication Management
+app.get('/api/auth/2fa/status', (req, res) => {
+  res.json(totpManager.getStatus());
+});
+
+app.post('/api/auth/2fa/setup', async (req, res) => {
+  try {
+    const setupData = await totpManager.setup(req.user.sub || config.auth.username);
+    res.json(setupData);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/2fa/confirm', (req, res) => {
+  try {
+    const { code, secret } = req.body || {};
+    if (!code) return res.status(400).json({ error: 'Verification code is required.' });
+    const result = totpManager.confirm(code, secret);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/2fa/disable', (req, res) => {
+  try {
+    const { password } = req.body || {};
+    if (!password) return res.status(400).json({ error: 'Master password is required to disable 2FA.' });
+    const result = totpManager.disable(password);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
 
 // --- HTTP API Endpoints ---
 

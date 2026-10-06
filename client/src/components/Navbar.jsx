@@ -1,9 +1,7 @@
 import React from 'react';
-import { Activity, Plus, LogIn, LogOut, Sun, Moon } from 'lucide-react';
+import { LogOut, Sun, Moon, ShieldCheck } from 'lucide-react';
 
-export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpenConnect, onOpenCreateServer, onOpenDeploy, onLogout }) {
-  const isDemo = vpsStatus.mode === 'demo';
-
+export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpen2FA, onLogout }) {
   return (
     <header className="h-[68px] min-h-[68px] max-h-[68px] box-border px-6 flex items-center justify-between bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-20 transition-colors duration-200">
       {/* Breadcrumb Info */}
@@ -36,33 +34,17 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
           )}
         </button>
 
-        {/* VPS Connection Config Button */}
-        <button 
-          onClick={onOpenConnect}
-          title="Connect real VPS or switch to demo"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors shadow-sm"
-        >
-          <LogIn size={14} className="text-slate-500 dark:text-slate-400" />
-          <span>{isDemo ? 'Attach Real VPS' : 'VPS Config'}</span>
-        </button>
-
-        {/* Deploy App Button */}
-        <button 
-          onClick={onOpenDeploy}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors shadow-sm"
-        >
-          <Activity size={14} className="text-sky-600 dark:text-sky-400" />
-          <span>Deploy App</span>
-        </button>
-
-        {/* New Test Server Button */}
-        <button 
-          onClick={onOpenCreateServer}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 transition-all shadow-sm shadow-indigo-500/20"
-        >
-          <Plus size={14} />
-          <span>New Server</span>
-        </button>
+        {/* 2FA Security Button */}
+        {onOpen2FA && (
+          <button 
+            onClick={onOpen2FA}
+            title="Two-Factor Authenticator Settings"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors shadow-sm"
+          >
+            <ShieldCheck size={14} className="text-emerald-600 dark:text-emerald-400" />
+            <span>2FA App</span>
+          </button>
+        )}
 
         {/* Sign out */}
         {onLogout && (

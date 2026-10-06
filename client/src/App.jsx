@@ -17,6 +17,7 @@ import CreateTestServerModal from './components/CreateTestServerModal';
 import ConnectionCredentialsModal from './components/ConnectionCredentialsModal';
 import DeployModal from './components/DeployModal';
 import LogsModal from './components/LogsModal';
+import TwoFactorModal from './components/TwoFactorModal';
 import { wsUrl } from './auth';
 import { 
   RotateCw, 
@@ -58,6 +59,7 @@ export default function App({ onLogout }) {
   const [selectedCredentialsServer, setSelectedCredentialsServer] = useState(null);
   const [isDeployOpen, setDeployOpen] = useState(false);
   const [selectedLogsApp, setSelectedLogsApp] = useState(null);
+  const [isTwoFactorOpen, setTwoFactorOpen] = useState(false);
   const [terminalInitialCmd, setTerminalInitialCmd] = useState('');
   const [notification, setNotification] = useState('');
   const [theme, setTheme] = useState(() => localStorage.getItem('uptrix_theme') || 'light');
@@ -351,9 +353,7 @@ export default function App({ onLogout }) {
           metrics={metrics}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onOpenConnect={() => setConnectOpen(true)}
-          onOpenCreateServer={() => setCreateServerOpen(true)}
-          onOpenDeploy={() => setDeployOpen(true)}
+          onOpen2FA={() => setTwoFactorOpen(true)}
           onLogout={onLogout}
         />
 
@@ -610,6 +610,12 @@ export default function App({ onLogout }) {
         isOpen={!!selectedLogsApp} 
         onClose={() => setSelectedLogsApp(null)} 
         app={(selectedLogsApp && deployments.find((d) => d.id === selectedLogsApp.id)) || selectedLogsApp} 
+      />
+
+      <TwoFactorModal
+        isOpen={isTwoFactorOpen}
+        onClose={() => setTwoFactorOpen(false)}
+        showNotification={showNotification}
       />
     </div>
   );
