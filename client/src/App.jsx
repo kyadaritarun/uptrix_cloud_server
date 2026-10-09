@@ -526,6 +526,7 @@ export default function App({ onLogout }) {
               onOpenDeploy={() => setDeployOpen(true)}
               onAction={handleDeploymentAction}
               onOpenLogs={(app) => setSelectedLogsApp(app)}
+              onRefresh={fetchDeployments}
             />
           )}
 

@@ -1,8 +1,19 @@
 import React, { useState } from 'react';
-import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X } from 'lucide-react';
+import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw } from 'lucide-react';
 
-export default function DeploymentsView({ deployments = [], onOpenDeploy, onAction, onOpenLogs }) {
+export default function DeploymentsView({ deployments = [], onOpenDeploy, onAction, onOpenLogs, onRefresh }) {
   const [search, setSearch] = useState('');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    if (!onRefresh || isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 500);
+    }
+  };
 
   const filtered = (deployments || []).filter((app) => {
     if (!search.trim()) return true;
@@ -30,7 +41,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
           </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
           <div className="relative w-full sm:w-64">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -50,6 +61,18 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
               </button>
             )}
           </div>
+
+          {onRefresh && (
+            <button
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              title="Refresh deployments list"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm transition-all disabled:opacity-50 shrink-0"
+            >
+              <RefreshCw size={14} className={isRefreshing ? 'animate-spin text-indigo-500' : 'text-slate-400'} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          )}
 
           <button 
             onClick={onOpenDeploy}
