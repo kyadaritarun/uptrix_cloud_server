@@ -88,8 +88,63 @@ class DeployManager extends EventEmitter {
     try {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
       fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
+      this._pushToVps().catch(() => {});
     } catch (err) {
       console.warn('Could not save deployments.json:', err.message);
+    }
+  }
+
+  async syncWithVps() {
+    if (!sshManager.isConnected) return;
+    try {
+      const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
+      const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
+      const script = `if [ -f ${shQuote(remoteFile)} ]; then cat ${shQuote(remoteFile)}; elif [ -f ${shQuote(fallbackFile)} ]; then cat ${shQuote(fallbackFile)}; else echo "[]"; fi`;
+      const res = await sshManager.executeScript(script);
+      let remoteList = [];
+      try { remoteList = JSON.parse(res.stdout || '[]'); } catch { remoteList = []; }
+      if (!Array.isArray(remoteList)) remoteList = [];
+
+      const map = new Map();
+      for (const d of [...this.deployments, ...remoteList]) {
+        if (!d || !d.name) continue;
+        if (!map.has(d.name)) {
+          map.set(d.name, d);
+        } else {
+          const existing = map.get(d.name);
+          if (new Date(d.lastDeployed || 0) > new Date(existing.lastDeployed || 0)) {
+            map.set(d.name, d);
+          }
+        }
+      }
+      this.deployments = Array.from(map.values());
+      try {
+        fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+        fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
+      } catch (e) {
+        // ignore
+      }
+      await this._pushToVps();
+    } catch (err) {
+      console.warn('Could not sync deployments with VPS:', err.message);
+    }
+  }
+
+  async _pushToVps() {
+    if (!sshManager.isConnected) return;
+    try {
+      const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
+      const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
+      const b64 = Buffer.from(JSON.stringify(this.deployments, null, 2), 'utf8').toString('base64');
+      await sshManager.executeScript(`
+mkdir -p ${shQuote(config.appsDir)}
+printf %s ${shQuote(b64)} | base64 -d > ${shQuote(remoteFile)}
+if [ -d ${shQuote(config.appsDir + '/cloud_server/server/data')} ]; then
+  printf %s ${shQuote(b64)} | base64 -d > ${shQuote(fallbackFile)}
+fi
+`);
+    } catch (e) {
+      // non-fatal
     }
   }
 
@@ -391,8 +446,6 @@ echo "MISSING:$m"; echo "NODE:$(node -v 2>/dev/null)"; echo "PM2:$(command -v pm
     }
 
     log(`▶ Starting on port ${port}`);
-    // Terminate any lingering orphaned vite/node processes from previous runs
-    await this._exec(`pkill -f "node.*vite" >/dev/null 2>&1 || true`);
     // Free target port if an orphaned process is holding it
     await this._exec(`fuser -k ${port}/tcp >/dev/null 2>&1 || true`);
     const startRes = await this._exec(

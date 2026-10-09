@@ -46,8 +46,17 @@ app.use((req, res, next) => {
   next();
 });
 
-// CORS is off unless you list origins in CORS_ORIGINS (same-origin needs no CORS at all).
-app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : false }));
+// CORS: allow origins listed in CORS_ORIGINS as well as localhost/127.0.0.1 development ports.
+const allowedOrigins = new Set(config.corsOrigins);
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.has(origin)) return callback(null, true);
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  credentials: true
+}));
 
 // Large archives are only expected on the deployments endpoint; everything else stays small.
 app.use('/api/deployments', express.json({ limit: `${config.uploadLimitMb * 1.4}mb` }));
@@ -78,6 +87,7 @@ const terminalClients = new Map(); // ws -> sshStream
     console.log(`🔄 Connecting to VPS ${host} as ${username}...`);
     await sshManager.connect({ host, port, username, password: password || undefined, privateKey });
     console.log(`✅ Connected to VPS ${host}`);
+    await deployManager.syncWithVps();
   } catch (err) {
     console.error('Initial VPS connection failed:', err.message);
   }
@@ -214,6 +224,7 @@ app.post('/api/connect', async (req, res) => {
       password,
       privateKey
     });
+    deployManager.syncWithVps().catch((err) => console.warn('Sync failed:', err.message));
 
     res.json({
       success: true,
