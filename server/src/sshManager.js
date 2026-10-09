@@ -694,6 +694,149 @@ class SSHManager {
     return { success: true, folderPath: safePath };
   }
 
+  async streamDownload(targetPath, res, { excludeModules = true } = {}) {
+    if (!this.isConnected || !this.conn) {
+      throw new Error('VPS is not connected');
+    }
+
+    const safePath = cleanRemotePath(targetPath);
+
+    // Safety checks: do not allow downloading root or critical kernel pseudo-files
+    const forbidden = ['/', '/proc', '/sys', '/dev'];
+    if (forbidden.includes(safePath)) {
+      throw new Error(`Safety restriction: Cannot download root system path "${safePath}"`);
+    }
+
+    // Check if the target is a directory or file
+    const checkScript = `
+if [ -d ${shQuote(safePath)} ]; then
+  echo "DIR"
+elif [ -f ${shQuote(safePath)} ]; then
+  echo "FILE"
+else
+  echo "NOT_FOUND"
+fi
+`;
+    const checkRes = await this.executeSudoScript(checkScript);
+    const itemType = (checkRes.stdout || '').trim().split('\n').pop();
+
+    if (itemType === 'NOT_FOUND') {
+      throw new Error(`Item not found on server: ${safePath}`);
+    }
+
+    const baseName = safePath.split('/').filter(Boolean).pop() || 'download';
+
+    if (itemType === 'DIR') {
+      const parts = safePath.split('/').filter(Boolean);
+      const dirName = parts.pop() || 'folder';
+      const parentDir = '/' + parts.join('/');
+
+      let excludeFlags = '';
+      if (excludeModules) {
+        excludeFlags = `-x "*/node_modules/*" "*/.git/*" "*/__pycache__/*" "*.log"`;
+      }
+
+      // Check if zip command is available, otherwise use tar
+      const checkZip = await this.executeCommand('command -v zip');
+      const hasZip = checkZip.code === 0 && (checkZip.stdout || '').includes('zip');
+
+      if (hasZip) {
+        const zipCmd = `cd ${shQuote(parentDir)} && zip -r -q - ${shQuote(dirName)} ${excludeFlags}`;
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="${dirName}.zip"; filename*=UTF-8''${encodeURIComponent(dirName)}.zip`);
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+        return new Promise((resolve, reject) => {
+          let cmd = zipCmd;
+          let stdin = null;
+          if (this.config.username !== 'root' && this.config.password) {
+            cmd = `sudo -S -p '' bash -c ${shQuote(zipCmd)}`;
+            stdin = `${this.config.password}\n`;
+          }
+
+          this.conn.exec(cmd, (err, stream) => {
+            if (err) return reject(err);
+
+            if (stdin) {
+              try { stream.write(stdin); } catch (e) {}
+            }
+
+            stream.pipe(res);
+            stream.on('close', () => resolve());
+            stream.on('error', (e) => reject(e));
+            res.on('close', () => {
+              try { stream.destroy?.(); } catch (e) {}
+            });
+          });
+        });
+      } else {
+        // Fallback to tar.gz
+        let tarExclude = '';
+        if (excludeModules) {
+          tarExclude = `--exclude="node_modules" --exclude=".git" --exclude="__pycache__" --exclude="*.log"`;
+        }
+        const tarCmd = `cd ${shQuote(parentDir)} && tar -czf - ${tarExclude} ${shQuote(dirName)}`;
+        res.setHeader('Content-Type', 'application/gzip');
+        res.setHeader('Content-Disposition', `attachment; filename="${dirName}.tar.gz"; filename*=UTF-8''${encodeURIComponent(dirName)}.tar.gz`);
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+        return new Promise((resolve, reject) => {
+          let cmd = tarCmd;
+          let stdin = null;
+          if (this.config.username !== 'root' && this.config.password) {
+            cmd = `sudo -S -p '' bash -c ${shQuote(tarCmd)}`;
+            stdin = `${this.config.password}\n`;
+          }
+
+          this.conn.exec(cmd, (err, stream) => {
+            if (err) return reject(err);
+
+            if (stdin) {
+              try { stream.write(stdin); } catch (e) {}
+            }
+
+            stream.pipe(res);
+            stream.on('close', () => resolve());
+            stream.on('error', (e) => reject(e));
+            res.on('close', () => {
+              try { stream.destroy?.(); } catch (e) {}
+            });
+          });
+        });
+      }
+    } else {
+      // It's a file
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${baseName}"; filename*=UTF-8''${encodeURIComponent(baseName)}`);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+
+      return new Promise((resolve, reject) => {
+        const catCmd = `cat ${shQuote(safePath)}`;
+        let cmd = catCmd;
+        let stdin = null;
+        if (this.config.username !== 'root' && this.config.password) {
+          cmd = `sudo -S -p '' bash -c ${shQuote(catCmd)}`;
+          stdin = `${this.config.password}\n`;
+        }
+
+        this.conn.exec(cmd, (err, stream) => {
+          if (err) return reject(err);
+
+          if (stdin) {
+            try { stream.write(stdin); } catch (e) {}
+          }
+
+          stream.pipe(res);
+          stream.on('close', () => resolve());
+          stream.on('error', (e) => reject(e));
+          res.on('close', () => {
+            try { stream.destroy?.(); } catch (e) {}
+          });
+        });
+      });
+    }
+  }
+
   async getFirewallInfo() {
     if (!this.isConnected || !this.conn) {
       return {

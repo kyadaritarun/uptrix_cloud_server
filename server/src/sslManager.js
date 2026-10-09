@@ -410,6 +410,206 @@ class SSLManager {
       stdout: res.stdout
     };
   }
+
+  async mapDomainToPort({ appName, port, domains, enableSsl = true }) {
+    if (!sshManager.isConnected || !sshManager.conn) {
+      throw new Error('VPS is not connected');
+    }
+
+    const cleanName = String(appName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanName) throw new Error('Invalid application or configuration name');
+
+    const portNum = parseInt(port, 10);
+    if (isNaN(portNum) || portNum < 1 || portNum > 65535) {
+      throw new Error('Invalid target port number (must be between 1 and 65535)');
+    }
+
+    // Clean and validate all domain names
+    const domainList = (Array.isArray(domains) ? domains : String(domains || '').split(/[\s,]+/))
+      .map((d) => String(d || '').trim().toLowerCase())
+      .filter(Boolean);
+
+    if (domainList.length === 0) {
+      throw new Error('Please provide at least one valid domain name');
+    }
+
+    for (const d of domainList) {
+      if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d)) {
+        throw new Error(`Domain "${d}" is invalid. Please enter a valid fully qualified domain (e.g. sub.domain.com).`);
+      }
+    }
+
+    const serverNames = domainList.join(' ');
+    const avail = `/etc/nginx/sites-available/${cleanName}`;
+    const enabled = `/etc/nginx/sites-enabled/${cleanName}`;
+
+    const makeConf = (certName) => {
+      if (certName) {
+        return `server {
+    listen 80;
+    server_name ${serverNames};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name ${serverNames};
+    client_max_body_size 50m;
+
+    ssl_certificate /etc/letsencrypt/live/${certName}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${certName}/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:${portNum};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_cache_bypass $http_upgrade;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+`;
+      }
+      return `server {
+    listen 80;
+    server_name ${serverNames};
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:${portNum};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_cache_bypass $http_upgrade;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+`;
+    };
+
+    // Check if an existing cert covers any of the domains
+    const checkScript = `
+for d in ${domainList.join(' ')}; do
+  if [ -f "/etc/letsencrypt/live/$d/fullchain.pem" ]; then
+    echo "$d"
+    exit 0
+  fi
+done
+for c in /etc/letsencrypt/live/*; do
+  if [ -d "$c" ] && [ -f "$c/fullchain.pem" ]; then
+    cname="$(basename "$c")"
+    for d in ${domainList.join(' ')}; do
+      if openssl x509 -in "$c/fullchain.pem" -text -noout 2>/dev/null | grep -q "DNS:$d"; then
+        echo "$cname"
+        exit 0
+      fi
+    done
+  fi
+done
+echo "NONE"
+`;
+    const checkRes = await sshManager.executeSudoScript(checkScript);
+    let existingCert = (checkRes.stdout || '').trim().split('\n').pop();
+    if (existingCert === 'NONE') existingCert = '';
+
+    // Step 1 & 2 & 3: Write initial config & enable in Nginx
+    const initialConf = makeConf(existingCert);
+    const b64Initial = Buffer.from(initialConf).toString('base64');
+
+    const applyScript = `
+command -v nginx >/dev/null 2>&1 || { echo "NO_NGINX"; exit 1; }
+mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+printf %s '${b64Initial}' | base64 -d > "${avail}"
+ln -sf "${avail}" "${enabled}"
+
+if nginx -t >/tmp/nginx_map_err.log 2>&1; then
+  (systemctl reload nginx || nginx -s reload)
+  echo "NGINX_OK"
+else
+  cat /tmp/nginx_map_err.log
+  echo "NGINX_FAIL"
+  exit 1
+fi
+`;
+    const applyRes = await sshManager.executeSudoScript(applyScript);
+    if (applyRes.code !== 0 || !applyRes.stdout.includes('NGINX_OK')) {
+      throw new Error(`Nginx test failed: ${applyRes.stderr || applyRes.stdout}`);
+    }
+
+    let sslActivated = Boolean(existingCert);
+    let sslMessage = existingCert ? `Using existing SSL certificate "${existingCert}".` : '';
+
+    // Step 4: If enableSsl is requested, run Certbot expand
+    if (enableSsl) {
+      const certbotFlags = domainList.map((d) => `-d ${d}`).join(' ');
+      const certScript = `
+ufw allow 80/tcp comment 'Nginx HTTP Web' 2>/dev/null || true
+ufw allow 443/tcp comment 'Nginx HTTPS SSL' 2>/dev/null || true
+
+command -v certbot >/dev/null 2>&1 || {
+  apt-get update -y && apt-get install -y certbot python3-certbot-nginx
+}
+
+certbot certonly --nginx --expand --non-interactive --agree-tos --register-unsafely-without-email ${certbotFlags}
+`;
+      const certRes = await sshManager.executeSudoScript(certScript, { timeoutMs: 120000 });
+      if (certRes.code === 0) {
+        const reCheck = await sshManager.executeSudoScript(checkScript);
+        const certName = (reCheck.stdout || '').trim().split('\n').pop();
+        if (certName && certName !== 'NONE') {
+          const finalConf = makeConf(certName);
+          const finalB64 = Buffer.from(finalConf).toString('base64');
+          await sshManager.executeSudoScript(`
+printf %s '${finalB64}' | base64 -d > "${avail}"
+nginx -t && (systemctl reload nginx || nginx -s reload)
+`);
+          sslActivated = true;
+          sslMessage = `Let's Encrypt SSL certificate provisioned and active for all domains!`;
+        }
+      } else {
+        sslMessage = `Nginx active on HTTP. (Note: Let's Encrypt SSL will be enabled once DNS points to this VPS: ${(certRes.stderr || certRes.stdout).slice(-120)})`;
+      }
+    }
+
+    return {
+      success: true,
+      appName: cleanName,
+      port: portNum,
+      domains: domainList,
+      hasSsl: sslActivated,
+      message: `Domains successfully routed: ${domainList.join(', ')} → localhost:${portNum}. ${sslMessage}`
+    };
+  }
+
+  async getAppDomains(appName) {
+    if (!sshManager.isConnected || !sshManager.conn) {
+      return { domains: [], hasSsl: false };
+    }
+    const cleanName = String(appName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const script = `
+if [ -f "/etc/nginx/sites-available/${cleanName}" ]; then
+  cat "/etc/nginx/sites-available/${cleanName}"
+else
+  echo "NOT_FOUND"
+fi
+`;
+    const res = await sshManager.executeSudoScript(script);
+    if (!res.stdout || res.stdout.includes('NOT_FOUND')) {
+      return { domains: [], hasSsl: false };
+    }
+    const content = res.stdout;
+    const domains = parseNginxDomains(content);
+    const hasSsl = content.includes('ssl_certificate') && content.includes('443');
+    return { domains, hasSsl };
+  }
 }
 
 export const sslManager = new SSLManager();

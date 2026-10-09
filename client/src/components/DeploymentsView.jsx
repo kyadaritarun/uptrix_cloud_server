@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw } from 'lucide-react';
+import ManageDomainsModal from './ManageDomainsModal';
 
 export default function DeploymentsView({ deployments = [], onOpenDeploy, onAction, onOpenLogs, onRefresh }) {
   const [search, setSearch] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [selectedDomainApp, setSelectedDomainApp] = useState(null);
 
   const handleRefresh = async () => {
     if (!onRefresh || isRefreshing) return;
@@ -154,7 +156,22 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                         </span>
                         <span>Type: <strong className="font-semibold text-slate-700 dark:text-slate-300">{app.type || 'Node.js'}</strong></span>
                         <span>Port: <strong className="font-mono font-bold text-sky-600 dark:text-sky-400">{app.port || 3000}</strong></span>
-                        {app.domain && <span>Domain: <strong className="font-mono text-slate-700 dark:text-slate-300">{app.domain}</strong></span>}
+                        {app.domain && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>Domains:</span>
+                            {String(app.domain).split(/[\s,]+/).filter(Boolean).map((d) => (
+                              <a
+                                key={d}
+                                href={`http://${d}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-mono text-slate-700 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-[11px] hover:underline"
+                              >
+                                {d}
+                              </a>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -167,6 +184,15 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                     >
                       <FileText size={13} className="text-slate-500" />
                       <span>Logs</span>
+                    </button>
+
+                    <button 
+                      onClick={() => setSelectedDomainApp(app)}
+                      title="Manage subdomains and Let's Encrypt SSL"
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800/80 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 transition-colors"
+                    >
+                      <Globe size={13} className="text-cyan-500" />
+                      <span>Domains</span>
                     </button>
 
                     <button 
@@ -220,6 +246,14 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
             );
           })}
         </div>
+      )}
+
+      {selectedDomainApp && (
+        <ManageDomainsModal
+          app={selectedDomainApp}
+          onClose={() => setSelectedDomainApp(null)}
+          onUpdated={onRefresh}
+        />
       )}
     </div>
   );

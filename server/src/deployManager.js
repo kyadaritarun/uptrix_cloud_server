@@ -11,6 +11,7 @@ import {
   maskSecrets,
   sanitizeAppName
 } from './validate.js';
+import { sslManager } from './sslManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = path.join(__dirname, '../data/deployments.json');
@@ -620,97 +621,20 @@ true`, { cwd: workDir });
   }
 
   async _configureNginx(log, name, domain, port) {
-    log(`🛡️ Configuring nginx for ${domain}...`);
-    const avail = shQuote(`/etc/nginx/sites-available/${name}`);
-    const enabled = shQuote(`/etc/nginx/sites-enabled/${name}`);
+    if (!domain) return;
+    const domains = String(domain).split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (domains.length === 0) return;
 
-    // Config with SSL (used if Let's Encrypt certificate exists on the VPS)
-    const confWithSsl = `server {
-    listen 80;
-    server_name ${domain};
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name ${domain};
-    client_max_body_size 50m;
-
-    ssl_certificate /etc/letsencrypt/live/${domain}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/${domain}/privkey.pem;
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-
-    location / {
-        proxy_pass http://127.0.0.1:${port};
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-`;
-
-    // Standard HTTP-only config (used before initial SSL provisioning)
-    const confHttpOnly = `server {
-    listen 80;
-    server_name ${domain};
-    client_max_body_size 50m;
-
-    location / {
-        proxy_pass http://127.0.0.1:${port};
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-`;
-
-    const b64Ssl = Buffer.from(confWithSsl).toString('base64');
-    const b64Http = Buffer.from(confHttpOnly).toString('base64');
-
-    const res = await this._exec(`
-command -v nginx >/dev/null 2>&1 || { echo NO_NGINX; exit 0; }
-if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ] && [ -f "/etc/letsencrypt/live/${domain}/privkey.pem" ]; then
-  printf %s ${shQuote(b64Ssl)} | base64 -d > ${avail}
-  echo "USING_SSL"
-else
-  printf %s ${shQuote(b64Http)} | base64 -d > ${avail}
-  echo "USING_HTTP"
-fi
-ln -sf ${avail} ${enabled}
-if nginx -t >/tmp/uptrix-nginx-test.log 2>&1; then
-  (systemctl reload nginx || nginx -s reload) && echo NGINX_OK
-else
-  # Fallback to HTTP-only if SSL test failed
-  printf %s ${shQuote(b64Http)} | base64 -d > ${avail}
-  if nginx -t >/dev/null 2>&1; then
-    (systemctl reload nginx || nginx -s reload) && echo NGINX_OK_HTTP_FALLBACK
-  else
-    rm -f ${enabled} ${avail}
-    cat /tmp/uptrix-nginx-test.log
-    echo NGINX_BAD
-    exit 1
-  fi
-fi`, { sudo: true, timeoutMs: 60000 });
-
-    if (/NO_NGINX/.test(res.stdout)) {
-      log('⚠️ nginx is not installed on the VPS, so the domain was not configured. The app is still reachable on its port.');
-    } else if (/USING_SSL/.test(res.stdout)) {
-      log(`🔒 nginx now routes https://${domain} (SSL enabled) → localhost:${port}.`);
-    } else if (res.code === 0) {
-      log(`✅ nginx now routes http://${domain} → localhost:${port}. You can enable HTTPS anytime in the SSL Certificates dashboard.`);
-    } else {
-      log(`⚠️ nginx config was rejected and rolled back: ${tail(res.stdout + res.stderr, 6)}`);
+    log(`🛡️ Configuring nginx & SSL for ${domains.join(', ')} → port ${port}...`);
+    try {
+      const res = await sslManager.mapDomainToPort({ appName: name, port, domains, enableSsl: true });
+      if (res.hasSsl) {
+        log(`🔒 Nginx routing HTTPS (SSL active) for ${domains.map((d) => `https://${d}`).join(', ')} → localhost:${port}.`);
+      } else {
+        log(`✅ Nginx routing HTTP for ${domains.map((d) => `http://${d}`).join(', ')} → localhost:${port}.`);
+      }
+    } catch (err) {
+      log(`⚠️ Nginx/SSL notice: ${err.message}`);
     }
   }
 

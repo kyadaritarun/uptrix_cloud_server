@@ -10,7 +10,7 @@ import {
   requireAuth, verifyToken, signToken, checkCredentials, authConfigured,
   loginBlocked, recordLoginFailure, clearLoginFailures
 } from './auth.js';
-import { sshManager } from './sshManager.js';
+import { sshManager, cleanRemotePath } from './sshManager.js';
 import { dockerManager } from './dockerManager.js';
 import { deployManager } from './deployManager.js';
 import { ValidationError } from './validate.js';
@@ -377,6 +377,60 @@ app.post('/api/deployments/:id/action', async (req, res) => {
   }
 });
 
+app.get('/api/deployments/:id/domains', async (req, res) => {
+  const { id } = req.params;
+  try {
+    const dep = deployManager.deployments.find((d) => d.id === id);
+    if (!dep) return res.status(404).json({ success: false, message: 'Deployment not found' });
+    const info = await sslManager.getAppDomains(dep.name);
+    res.json({
+      success: true,
+      domains: info.domains.length ? info.domains : (dep.domain ? dep.domain.split(/[\s,]+/).filter(Boolean) : []),
+      hasSsl: info.hasSsl,
+      port: dep.port
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/deployments/:id/domains', async (req, res) => {
+  const { id } = req.params;
+  const { domains, enableSsl = true } = req.body;
+  try {
+    const dep = deployManager.deployments.find((d) => d.id === id);
+    if (!dep) return res.status(404).json({ success: false, message: 'Deployment not found' });
+
+    const domainList = (Array.isArray(domains) ? domains : String(domains || '').split(/[\s,]+/))
+      .map((d) => String(d || '').trim().toLowerCase())
+      .filter(Boolean);
+
+    if (domainList.length === 0) {
+      return res.status(400).json({ success: false, message: 'At least one domain is required.' });
+    }
+
+    const result = await sslManager.mapDomainToPort({
+      appName: dep.name,
+      port: dep.port,
+      domains: domainList,
+      enableSsl
+    });
+
+    dep.domain = domainList.join(' ');
+    deployManager._save();
+
+    res.json({
+      success: true,
+      deployment: dep,
+      domains: domainList,
+      hasSsl: result.hasSsl,
+      message: result.message
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // 5. System Processes & Services
 app.get('/api/processes', async (req, res) => {
   if (sshManager.isConnected) {
@@ -505,6 +559,38 @@ app.post('/api/files/create-folder', async (req, res) => {
     res.json({ success: true, message: `[Simulated] Created ${folderPath}` });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Download File or Entire Folder as ZIP
+app.get('/api/files/download', async (req, res) => {
+  const targetPath = req.query.path;
+  const excludeModules = req.query.excludeModules !== 'false' && req.query.excludeModules !== '0';
+  if (!targetPath) {
+    return res.status(400).json({ error: 'Target path is required' });
+  }
+
+  try {
+    const safePath = cleanRemotePath(targetPath);
+    const itemName = safePath.split('/').filter(Boolean).pop() || 'download';
+
+    if (!sshManager.isConnected) {
+      const simItem = simulator.files.find(f => f.path === safePath || f.path.startsWith(safePath));
+      if (simItem && !simItem.isDir) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(simItem.name)}"`);
+        return res.send(Buffer.from(simItem.content || 'Simulated file content'));
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(itemName)}.zip"`);
+      return res.send(Buffer.from('Simulated zip archive content'));
+    }
+
+    await sshManager.streamDownload(safePath, res, { excludeModules });
+  } catch (err) {
+    if (!res.headersSent) {
+      res.status(500).json({ error: err.message });
+    }
   }
 });
 
@@ -771,6 +857,29 @@ app.delete('/api/ssl/domains/:domain', async (req, res) => {
     const result = sshManager.isConnected
       ? await sslManager.deleteHostDomain(domain)
       : simulator.deleteHostDomain(domain);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ssl/map-domain', async (req, res) => {
+  try {
+    const { appName, domain, domains, port, enableSsl = true } = req.body;
+    const targetDomains = domains || domain;
+    if (!targetDomains) {
+      return res.status(400).json({ error: 'At least one domain is required' });
+    }
+    if (!port) {
+      return res.status(400).json({ error: 'Target port is required' });
+    }
+    const cleanName = appName || (Array.isArray(targetDomains) ? targetDomains[0] : String(targetDomains).split(/[\s,]+/)[0]);
+    const result = await sslManager.mapDomainToPort({
+      appName: cleanName,
+      port,
+      domains: targetDomains,
+      enableSsl
+    });
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });

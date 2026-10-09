@@ -236,17 +236,17 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
             {/* Domain input */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                Domain Name (Optional)
+                Domain / Subdomain(s) (Optional)
               </label>
               <input
                 type="text"
-                placeholder="e.g. myapp.com or api.mydomain.com"
+                placeholder="e.g. dev.mydomain.com, career.mydomain.com, hire.mydomain.com"
                 value={domain}
                 onChange={(e) => setDomain(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />
               <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Point your domain's DNS <strong>A Record</strong> to <strong>your server's public IP address</strong> for automated Nginx reverse proxy.
+                Enter one or multiple domains separated by commas or spaces. Point DNS <strong>A Record(s)</strong> to your server IP for automated Nginx reverse proxy and SSL.
               </span>
             </div>
 

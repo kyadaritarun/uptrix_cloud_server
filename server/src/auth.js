@@ -108,7 +108,9 @@ export function clearLoginFailures(ip) { attempts.delete(ip); }
 // ---------- Express middleware ----------
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const token = header.startsWith('Bearer ') 
+    ? header.slice(7) 
+    : (req.query?.token || '');
   const payload = verifyToken(token);
   if (!payload) return res.status(401).json({ success: false, error: 'Authentication required', message: 'Authentication required' });
   req.user = payload;

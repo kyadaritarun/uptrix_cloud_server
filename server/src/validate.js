@@ -77,8 +77,16 @@ export function validateDeployConfig(input, { sshUser = '', uploadLimitMb = 150 
   const branch = str(input.branch) || 'main';
   if (!RE.branch.test(branch) || branch.includes('..')) errors.push('Branch name contains invalid characters.');
 
-  const domain = str(input.domain).toLowerCase();
-  if (domain && !RE.domain.test(domain)) errors.push('Domain looks invalid (example: app.example.com).');
+  let domain = str(input.domain).toLowerCase();
+  if (domain) {
+    const domainList = domain.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean);
+    for (const d of domainList) {
+      if (!RE.domain.test(d)) {
+        errors.push(`Domain "${d}" looks invalid (example: app.example.com).`);
+      }
+    }
+    domain = domainList.join(' ');
+  }
 
   let deployPath = str(input.deployPath).replace(/\/+$/, '');
   if (deployPath) {

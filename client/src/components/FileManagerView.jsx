@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { 
   FolderTree, File, Folder, Edit3, Save, X, Terminal, ArrowUp, RefreshCw, 
   Check, Trash2, FolderPlus, AlertTriangle, Compass,
-  Rocket, RotateCw
+  Rocket, RotateCw, Download
 } from 'lucide-react';
+import { getToken } from '../auth';
 
 export default function FileManagerView() {
   const [currentPath, setCurrentPath] = useState('/opt/uptrix-apps');
@@ -30,6 +31,10 @@ export default function FileManagerView() {
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [createFolderError, setCreateFolderError] = useState('');
+
+  // Download state
+  const [downloadModalTarget, setDownloadModalTarget] = useState(null);
+  const [excludeModules, setExcludeModules] = useState(true);
 
   // Toast message
   const [toast, setToast] = useState('');
@@ -268,6 +273,42 @@ export default function FileManagerView() {
     }
   };
 
+  const triggerDownload = (url, filename) => {
+    const a = document.createElement('a');
+    a.href = url;
+    if (filename) a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (e) {}
+    }, 200);
+  };
+
+  const handleDownloadFolder = (folderPath) => {
+    const parts = (folderPath || '').replace(/\/+$/, '').split('/').filter(Boolean);
+    const name = parts[parts.length - 1] || 'root';
+    setDownloadModalTarget({ path: folderPath || currentPath, name, isDir: true });
+  };
+
+  const handleConfirmFolderDownload = () => {
+    if (!downloadModalTarget) return;
+    const target = downloadModalTarget;
+    setDownloadModalTarget(null);
+    showNotification(`📦 Archiving and downloading "${target.name}.zip"...`);
+    const token = getToken();
+    const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+    const url = `${apiBase}/api/files/download?path=${encodeURIComponent(target.path)}&excludeModules=${excludeModules ? '1' : '0'}&token=${encodeURIComponent(token)}`;
+    triggerDownload(url, `${target.name}.zip`);
+  };
+
+  const handleDownloadFile = (item) => {
+    showNotification(`Downloading "${item.name}"...`);
+    const token = getToken();
+    const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+    const url = `${apiBase}/api/files/download?path=${encodeURIComponent(item.path)}&token=${encodeURIComponent(token)}`;
+    triggerDownload(url, item.name);
+  };
+
   const goUp = () => {
     const parts = currentPath.split('/').filter(Boolean);
     if (parts.length > 0) {
@@ -328,6 +369,14 @@ export default function FileManagerView() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button 
+            onClick={() => handleDownloadFolder(currentPath)}
+            title="Download entire current folder as a .zip archive"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-xs"
+          >
+            <Download size={14} />
+            <span>Download Folder</span>
+          </button>
           <button 
             onClick={() => setShowNewFolderModal(true)}
             title="Create a new folder in current directory"
@@ -504,25 +553,43 @@ export default function FileManagerView() {
                               >
                                 Open
                               </button>
+                              <button 
+                                onClick={() => handleDownloadFolder(item.path)}
+                                title={`Download folder "${item.name}" as .zip`}
+                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+                              >
+                                <Download size={12} />
+                                <span>Download</span>
+                              </button>
                               {currentPath === '/opt/uptrix-apps' && (
                                 <button 
                                   onClick={() => handleRestartApp(item.path)}
                                   disabled={redeploying}
                                   title={`Restart app "${item.name}" in PM2`}
-                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-900/40 transition-colors"
                                 >
                                   Restart
                                 </button>
                               )}
                             </>
                           ) : (
-                            <button 
-                              onClick={() => openFile(item)}
-                              title="Edit File"
-                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
-                            >
-                              Edit
-                            </button>
+                            <>
+                              <button 
+                                onClick={() => openFile(item)}
+                                title="Edit File"
+                                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors"
+                              >
+                                Edit
+                              </button>
+                              <button 
+                                onClick={() => handleDownloadFile(item)}
+                                title={`Download file "${item.name}"`}
+                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                              >
+                                <Download size={12} />
+                                <span>Download</span>
+                              </button>
+                            </>
                           )}
                           <button 
                             onClick={() => setDeleteTarget(item)}
@@ -774,6 +841,82 @@ export default function FileManagerView() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Download Folder as ZIP Modal */}
+      {downloadModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                  <Download size={16} />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Download Folder as ZIP
+                </h3>
+              </div>
+              <button 
+                onClick={() => setDownloadModalTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 flex flex-col gap-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
+                  Folder Path
+                </label>
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-mono text-xs text-slate-700 dark:text-slate-300 break-all font-semibold">
+                  {downloadModalTarget.path}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/50 flex flex-col gap-2">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={excludeModules}
+                    onChange={(e) => setExcludeModules(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 dark:border-slate-700"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 dark:text-white block">
+                      Exclude heavy dependencies &amp; cache (Recommended)
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                      Skips <code>node_modules</code>, <code>.git</code>, <code>__pycache__</code>, and log files for a compact zip and fast download.
+                    </span>
+                  </div>
+                </label>
+              </div>
+
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                ⚡ The server will package this folder on the fly into <strong>{downloadModalTarget.name}.zip</strong> and stream directly to your browser.
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 flex justify-end gap-2.5">
+              <button 
+                type="button" 
+                onClick={() => setDownloadModalTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-colors shadow-xs"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button"
+                onClick={handleConfirmFolderDownload}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-xs"
+              >
+                <Download size={14} />
+                <span>Download .ZIP</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
