@@ -273,15 +273,35 @@ export default function FileManagerView() {
     }
   };
 
-  const triggerDownload = (url, filename) => {
-    const a = document.createElement('a');
-    a.href = url;
-    if (filename) a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      try { document.body.removeChild(a); } catch (e) {}
-    }, 200);
+  const [downloading, setDownloading] = useState(false);
+
+  const triggerDownload = async (url, filename) => {
+    setDownloading(true);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || errData.message || `Download failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename || 'download';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try {
+          document.body.removeChild(a);
+          window.URL.revokeObjectURL(blobUrl);
+        } catch (e) {}
+      }, 1000);
+      showNotification(`✅ Downloaded "${filename || 'archive'}" successfully!`);
+    } catch (err) {
+      showNotification(`❌ ${err.message}`);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const handleDownloadFolder = (folderPath) => {
