@@ -175,7 +175,7 @@ class SSHManager {
         if (err) {
           if (/channel open failure|no more sessions/i.test(err.message)) {
             console.warn('[SSH] Channel open failure - recycling connection');
-            this.reconnect();
+            this.scheduleReconnect();
           }
           return reject(err);
         }
@@ -184,6 +184,8 @@ class SSHManager {
         let stderr = '';
         let settled = false;
         let timer = null;
+        let exitCode = null;
+        let exitSignal = null;
 
         const finish = (result) => {
           if (settled) return;
@@ -199,8 +201,14 @@ class SSHManager {
           }, timeoutMs);
         }
 
+        stream.on('exit', (code, signal) => {
+          exitCode = code;
+          exitSignal = signal;
+        });
+
         stream.on('close', (code, signal) => {
-          finish({ code, signal, stdout, stderr });
+          const finalCode = (code !== undefined && code !== null) ? code : (exitCode !== null ? exitCode : (settled ? 0 : 1));
+          finish({ code: finalCode, signal: signal || exitSignal, stdout, stderr });
         });
 
         stream.on('data', (data) => {
@@ -209,6 +217,11 @@ class SSHManager {
 
         stream.stderr.on('data', (data) => {
           stderr += data.toString();
+        });
+
+        stream.on('error', (streamErr) => {
+          stderr += `${stderr ? '\n' : ''}[SSH stream error] ${streamErr.message}`;
+          finish({ code: 1, signal: null, stdout, stderr });
         });
 
         if (stdin !== null && stdin !== undefined) {
@@ -633,7 +646,7 @@ class SSHManager {
         if (err) {
           if (/channel open failure|no more sessions/i.test(err.message)) {
             console.warn('[SSH] SFTP channel open failure - recycling connection');
-            this.reconnect();
+            this.scheduleReconnect();
           }
           return reject(err);
         }

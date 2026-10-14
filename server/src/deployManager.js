@@ -96,56 +96,79 @@ class DeployManager extends EventEmitter {
   }
 
   async syncWithVps() {
-    if (!sshManager.isConnected) return;
-    try {
-      const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
-      const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
-      const script = `if [ -f ${shQuote(remoteFile)} ]; then cat ${shQuote(remoteFile)}; elif [ -f ${shQuote(fallbackFile)} ]; then cat ${shQuote(fallbackFile)}; else echo "[]"; fi`;
-      const res = await sshManager.executeScript(script);
-      let remoteList = [];
-      try { remoteList = JSON.parse(res.stdout || '[]'); } catch { remoteList = []; }
-      if (!Array.isArray(remoteList)) remoteList = [];
+    const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
+    const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
 
-      const map = new Map();
-      for (const d of [...this.deployments, ...remoteList]) {
-        if (!d || !d.name) continue;
-        if (!map.has(d.name)) {
+    let remoteList = [];
+    if (fs.existsSync(remoteFile)) {
+      try { remoteList = JSON.parse(fs.readFileSync(remoteFile, 'utf8')); } catch { remoteList = []; }
+    } else if (fs.existsSync(fallbackFile)) {
+      try { remoteList = JSON.parse(fs.readFileSync(fallbackFile, 'utf8')); } catch { remoteList = []; }
+    } else if (sshManager.isConnected) {
+      try {
+        const script = `if [ -f ${shQuote(remoteFile)} ]; then cat ${shQuote(remoteFile)}; elif [ -f ${shQuote(fallbackFile)} ]; then cat ${shQuote(fallbackFile)}; else echo "[]"; fi`;
+        const res = await sshManager.executeScript(script);
+        try { remoteList = JSON.parse(res.stdout || '[]'); } catch { remoteList = []; }
+      } catch (err) {
+        console.warn('Could not read remote deployments:', err.message);
+      }
+    }
+    if (!Array.isArray(remoteList)) remoteList = [];
+
+    const map = new Map();
+    for (const d of [...this.deployments, ...remoteList]) {
+      if (!d || !d.name) continue;
+      if (!map.has(d.name)) {
+        map.set(d.name, d);
+      } else {
+        const existing = map.get(d.name);
+        if (new Date(d.lastDeployed || 0) > new Date(existing.lastDeployed || 0)) {
           map.set(d.name, d);
-        } else {
-          const existing = map.get(d.name);
-          if (new Date(d.lastDeployed || 0) > new Date(existing.lastDeployed || 0)) {
-            map.set(d.name, d);
-          }
         }
       }
-      this.deployments = Array.from(map.values());
-      try {
-        fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-        fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
-      } catch (e) {
-        // ignore
-      }
-      await this._pushToVps();
-    } catch (err) {
-      console.warn('Could not sync deployments with VPS:', err.message);
     }
+    this.deployments = Array.from(map.values());
+    try {
+      fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+      fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
+    } catch (e) {
+      // ignore
+    }
+    await this._pushToVps();
   }
 
   async _pushToVps() {
+    const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
+    const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
+    const jsonContent = JSON.stringify(this.deployments, null, 2);
+
+    // If running on the VPS directly (local disk available)
+    if (fs.existsSync(config.appsDir)) {
+      try {
+        fs.mkdirSync(config.appsDir, { recursive: true });
+        fs.writeFileSync(remoteFile, jsonContent, 'utf8');
+        const fallbackDir = path.dirname(fallbackFile);
+        if (fs.existsSync(fallbackDir)) {
+          fs.writeFileSync(fallbackFile, jsonContent, 'utf8');
+        }
+        return;
+      } catch (e) {
+        // fallback to SSH upload
+      }
+    }
+
+    // If running remotely, upload via SFTP buffer upload, never inline into SSH exec
     if (!sshManager.isConnected) return;
     try {
-      const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
-      const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
-      const b64 = Buffer.from(JSON.stringify(this.deployments, null, 2), 'utf8').toString('base64');
+      const buf = Buffer.from(jsonContent, 'utf8');
+      await sshManager.uploadBuffer(buf, remoteFile);
       await sshManager.executeScript(`
-mkdir -p ${shQuote(config.appsDir)}
-printf %s ${shQuote(b64)} | base64 -d > ${shQuote(remoteFile)}
 if [ -d ${shQuote(config.appsDir + '/cloud_server/server/data')} ]; then
-  printf %s ${shQuote(b64)} | base64 -d > ${shQuote(fallbackFile)}
+  cp -f ${shQuote(remoteFile)} ${shQuote(fallbackFile)} 2>/dev/null || true
 fi
 `);
     } catch (e) {
-      // non-fatal
+      console.warn('Could not push deployments to VPS:', e.message);
     }
   }
 
@@ -500,6 +523,7 @@ echo "Extracted $(find "$SRC" -type f | wc -l) files"
         await this._step(log, `Pulling latest code (${cfg.branch})`,
           `set -e
 [ -d .git ] || { echo "No git repository found in ${cfg.appDir}. Deploy again from the Git source." >&2; exit 1; }
+${url ? `git remote set-url origin ${shQuote(url)} 2>/dev/null || true` : ''}
 git fetch --depth 1 origin ${branch} && git reset --hard FETCH_HEAD && git log -1 --format='Now at %h  %s'`,
           { cwd: cfg.appDir, env, showOutput: 2 });
         return;
