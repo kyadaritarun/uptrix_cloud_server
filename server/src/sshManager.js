@@ -165,6 +165,26 @@ class SSHManager {
     this.isConnecting = false;
   }
 
+  /** Returns true if the error is a transient SSH connection / channel error worth retrying. */
+  isConnectionError(err) {
+    return /channel open failure|no more sessions|unable to exec|not connected|ECONNRESET|EPIPE|end of file/i.test(
+      err?.message || String(err)
+    );
+  }
+
+  /** Wait until the SSH session is re-established, or reject after `ms` milliseconds. */
+  waitForReconnect(ms = 15000) {
+    if (this.isConnected && this.conn) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const check = setInterval(() => {
+        if (this.isConnected && this.conn) { clearInterval(check); clearTimeout(timer); resolve(); }
+      }, 500);
+      const timer = setTimeout(() => { clearInterval(check); reject(new Error('SSH reconnect timed out')); }, ms);
+      check.unref?.();
+      timer.unref?.();
+    });
+  }
+
   executeCommand(command, { timeoutMs = 0, stdin = null } = {}) {
     if (!this.isConnected || !this.conn) {
       return Promise.reject(new Error('VPS is not connected'));
@@ -173,8 +193,9 @@ class SSHManager {
     return new Promise((resolve, reject) => {
       this.conn.exec(command, (err, stream) => {
         if (err) {
-          if (/channel open failure|no more sessions/i.test(err.message)) {
-            console.warn('[SSH] Channel open failure - recycling connection');
+          if (this.isConnectionError(err)) {
+            console.warn('[SSH] exec failed (connection issue) - recycling:', err.message);
+            this.isConnected = false;
             this.scheduleReconnect();
           }
           return reject(err);

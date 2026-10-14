@@ -53,6 +53,7 @@ class DeployManager extends EventEmitter {
     super();
     this.deployments = [];
     this._saveTimer = null;
+    this._deploying = false;  // true while a deployment pipeline is running
     this._load();
   }
 
@@ -158,7 +159,8 @@ class DeployManager extends EventEmitter {
     }
 
     // If running remotely, upload via SFTP buffer upload, never inline into SSH exec
-    if (!sshManager.isConnected) return;
+    // Skip SSH entirely while a deployment is in progress to avoid channel conflicts
+    if (this._deploying || !sshManager.isConnected) return;
     try {
       const buf = Buffer.from(jsonContent, 'utf8');
       await sshManager.uploadBuffer(buf, remoteFile);
@@ -198,13 +200,27 @@ fi
 
   // ---------------------------------------------------------------- remote execution helpers
   /** Run a script on the VPS inside `cwd` with the given env. Nothing is interpolated into the SSH line. */
-  async _exec(script, { cwd, env = {}, sudo = false, timeoutMs = STEP_TIMEOUT_MS } = {}) {
+  async _exec(script, { cwd, env = {}, sudo = false, timeoutMs = STEP_TIMEOUT_MS, _retried = false } = {}) {
     const exports = Object.entries(env).map(([k, v]) => `export ${k}=${shQuote(v)}`).join('\n');
     const cd = cwd ? `cd ${shQuote(cwd)} || { echo "Directory not found: ${cwd}" >&2; exit 97; }\n` : '';
     const full = `${PRELUDE}${exports}\n${cd}${script}\n`;
-    return sudo
-      ? sshManager.executeSudoScript(full, { timeoutMs })
-      : sshManager.executeScript(full, { timeoutMs });
+    try {
+      return sudo
+        ? await sshManager.executeSudoScript(full, { timeoutMs })
+        : await sshManager.executeScript(full, { timeoutMs });
+    } catch (err) {
+      // On a transient SSH error, wait for reconnect and retry once
+      if (!_retried && sshManager.isConnectionError(err)) {
+        console.warn(`[Deploy] SSH exec failed (${err.message}), waiting for reconnect to retry...`);
+        try {
+          await sshManager.waitForReconnect(20000);
+          return this._exec(script, { cwd, env, sudo, timeoutMs, _retried: true });
+        } catch (reconnectErr) {
+          throw new Error(`SSH connection lost and could not recover: ${reconnectErr.message}`);
+        }
+      }
+      throw err;
+    }
   }
 
   /** Run one pipeline step. Any non-zero exit code aborts the deployment with the real error text. */
@@ -303,15 +319,23 @@ fi
     log(`📂 Target directory: ${cfg.appDir}${cfg.subDir ? `  •  working directory: ${cfg.workDir}` : ''}`);
     if (cfg.domain) log(`🌐 Domain: ${cfg.domain} → port ${cfg.port}`);
 
+    this._deploying = true;
     try {
       if (!sshManager.isConnected) {
         if (sshManager.wasConnected) {
-          throw new Error('The SSH connection to your VPS was lost and is being re-established. Try again in a few seconds.');
+          // Wait a bit — the connection might come back
+          try {
+            log('⏳ SSH connection is down, waiting for it to recover...');
+            await sshManager.waitForReconnect(15000);
+          } catch {
+            throw new Error('The SSH connection to your VPS was lost and could not be re-established. Try again in a few seconds.');
+          }
+        } else {
+          await this._simulate(log);
+          return;  // simulation mode, skip the rest
         }
-        await this._simulate(log);
-      } else {
-        await this._deployToVps(log, dep, cfg, { redeploy });
       }
+      await this._deployToVps(log, dep, cfg, { redeploy });
       dep.status = 'healthy';
       dep.error = '';
       log(`🎉 ${dep.name} is HEALTHY and listening on port ${dep.port} (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
@@ -321,6 +345,7 @@ fi
       log(`❌ Deployment failed — ${dep.error}`);
       if (err.hint) log(`💡 ${err.hint}`);
     } finally {
+      this._deploying = false;
       dep.lastDeployed = new Date().toISOString();
       this._save();
     }
