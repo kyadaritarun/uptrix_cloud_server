@@ -274,8 +274,14 @@ export default function TestServersView({ servers, vpsStatus, onOpenCreate, onAc
                     </button>
 
                     <button 
-                      onClick={() => onAction(server.id, 'delete')}
-                      title="Destroy container"
+                      onClick={() => {
+                        const confirm1 = window.confirm(`Step 1 of 2: Are you sure you want to destroy container "${server.name}"?`);
+                        if (!confirm1) return;
+                        const confirm2 = window.confirm(`Step 2 of 2: FINAL WARNING: Container "${server.name}" and all internal sandbox data will be destroyed. Confirm?`);
+                        if (!confirm2) return;
+                        onAction(server.id, 'delete');
+                      }}
+                      title="Destroy container (2-step confirmation)"
                       className="p-1.5 rounded-lg text-xs text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
                     >
                       <Trash2 size={14} />

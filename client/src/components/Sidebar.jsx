@@ -29,10 +29,18 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
       <div className="h-[68px] min-h-[68px] max-h-[68px] box-border px-5 flex items-center border-b border-slate-200 dark:border-slate-800/80">
         <div className="flex items-center gap-3">
           <img 
-            src="/logo.webp" 
-            alt="Uptrix Logo" 
-            className="h-9 w-auto object-contain block drop-shadow-sm"
+            src="/new brand.png" 
+            alt="NovaCloud Logo" 
+            className="h-9 w-auto object-contain block drop-shadow-[0_2px_8px_rgba(6,182,212,0.35)]"
           />
+          <div className="flex flex-col justify-center">
+            <span className="text-[19px] font-black tracking-[-0.03em] leading-none text-slate-900 dark:text-white">
+              Nova<span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 dark:from-sky-400 dark:via-cyan-300 dark:to-cyan-200 bg-clip-text text-transparent">Cloud</span>
+            </span>
+            <span className="text-[9.5px] font-bold tracking-[0.14em] text-slate-400 dark:text-slate-500 uppercase mt-1.5 leading-none">
+              Control Plane
+            </span>
+          </div>
         </div>
       </div>
 

@@ -80,7 +80,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
     const targetState = !data.active;
     if (targetState) {
       const confirmOn = window.confirm(
-        'Enable UFW Firewall?\n\nUptrix will automatically ensure SSH port 22 is allowed so you will not lose SSH connectivity.'
+        'Enable UFW Firewall?\n\nNovaCloud will automatically ensure SSH port 22 is allowed so you will not lose SSH connectivity.'
       );
       if (!confirmOn) return;
     } else {
@@ -126,7 +126,8 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
   };
 
   const handleDeleteRule = async (ruleNumber) => {
-    if (!window.confirm(`Delete firewall rule #${ruleNumber}?`)) return;
+    if (!window.confirm(`Step 1 of 2: Delete firewall rule #${ruleNumber}?`)) return;
+    if (!window.confirm(`Step 2 of 2: FINAL CONFIRMATION: Are you sure you want to remove rule #${ruleNumber}?`)) return;
     try {
       const res = await fetch(`/api/firewall/rules/${ruleNumber}`, { method: 'DELETE' });
       const resJson = await res.json();

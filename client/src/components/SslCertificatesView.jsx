@@ -112,11 +112,17 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
 
   const handleDeleteCert = async (certName) => {
     const confirmDelete = window.confirm(
-      `Delete SSL certificate for "${certName}"?\n\n` +
+      `Step 1 of 2: Delete SSL certificate for "${certName}"?\n\n` +
       `This will revoke the certificate and revert Nginx configuration for this domain back to standard unencrypted HTTP.\n\n` +
       `Continue?`
     );
     if (!confirmDelete) return;
+
+    const confirm2 = window.confirm(
+      `Step 2 of 2: FINAL CONFIRMATION\n\n` +
+      `Are you 100% sure you want to permanently revoke and delete the SSL certificate for "${certName}"?`
+    );
+    if (!confirm2) return;
 
     setDeletingCert(certName);
     try {
@@ -136,11 +142,17 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
 
   const handleDeleteDomain = async (domain) => {
     const confirmDelete = window.confirm(
-      `Delete Nginx domain host for "${domain}"?\n\n` +
+      `Step 1 of 2: Delete Nginx domain host for "${domain}"?\n\n` +
       `This will safely remove its virtual host configuration from Nginx and reload the web server.\n\n` +
-      `Are you sure you want to permanently delete this domain configuration?`
+      `Continue?`
     );
     if (!confirmDelete) return;
+
+    const confirm2 = window.confirm(
+      `Step 2 of 2: FINAL CONFIRMATION\n\n` +
+      `Are you completely sure you want to permanently delete Nginx domain configuration for "${domain}"?`
+    );
+    if (!confirm2) return;
 
     setDeletingDomain(domain);
     try {

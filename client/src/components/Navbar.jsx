@@ -7,7 +7,9 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
       {/* Breadcrumb Info */}
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
-          <span>Uptrix Cloud</span>
+          <span className="font-bold text-slate-800 dark:text-slate-100">
+            Nova<span className="bg-gradient-to-r from-blue-600 to-cyan-500 dark:from-sky-400 dark:to-cyan-300 bg-clip-text text-transparent">Cloud</span>
+          </span>
           <span className="text-slate-300 dark:text-slate-600 font-normal">/</span>
           <span className="text-slate-800 dark:text-slate-100 font-bold">Production VPS Control Plane</span>
         </div>

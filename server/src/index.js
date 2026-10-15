@@ -660,7 +660,7 @@ app.get('/api/notes-txt', (req, res) => {
       return res.json({ text });
     }
     const initialText = `# ==========================================
-# UPTRIX SERVER NOTES & COMMENTS (notes.txt)
+# NovaCloud SERVER NOTES & COMMENTS (notes.txt)
 # ==========================================
 # Write anything here: comments, commands, to-do items.
 # Do NOT store passwords or tokens in this file - it is saved as plain text.

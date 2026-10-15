@@ -90,10 +90,12 @@ export default function LoginPage({ onLogin }) {
         {step === 'credentials' ? (
           <form onSubmit={handleCredentialsSubmit} className="space-y-5">
             <div className="flex flex-col items-center gap-2 text-center">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-xs">
-                <ShieldCheck size={26} />
+              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-sm p-2.5">
+                <img src="/new brand.png" alt="NovaCloud Logo" className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(6,182,212,0.35)]" />
               </div>
-              <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Uptrix Control Plane</h1>
+              <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                Nova<span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 dark:from-sky-400 dark:via-cyan-300 dark:to-cyan-200 bg-clip-text text-transparent">Cloud</span> 
+              </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">Sign in to manage your servers and deployments</p>
             </div>
 

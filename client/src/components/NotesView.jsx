@@ -31,7 +31,7 @@ export default function NotesView() {
       setContent(saved);
     } else {
       const initial = `# ==========================================
-# UPTRIX SERVER NOTES & COMMENTS (notes.txt)
+# NOVACLOUD SERVER NOTES & COMMENTS (notes.txt)
 # ==========================================
 # Write anything here: comments, commands, to-do items.
 # Do NOT store passwords or tokens here - this file is saved as plain text.
