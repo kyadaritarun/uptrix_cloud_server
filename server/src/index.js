@@ -17,6 +17,7 @@ import { ValidationError } from './validate.js';
 import { simulator } from './simulator.js';
 import { sslManager } from './sslManager.js';
 import { totpManager } from './totp.js';
+import { db } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,6 +70,9 @@ const HOST = process.env.HOST || '127.0.0.1'; // use 0.0.0.0 only behind HTTPS /
 // Track active WebSocket clients
 const metricsClients = new Set();
 const terminalClients = new Map(); // ws -> sshStream
+
+// Initialize PostgreSQL database connection
+db.init().catch((err) => console.warn('⚠️ [PostgreSQL] Initial connection warning:', err.message));
 
 // Auto-connect to the VPS from .env. There are NO built-in defaults: nothing secret lives in source code.
 (async () => {
@@ -337,8 +341,13 @@ app.post('/api/test-servers/:id/action', async (req, res) => {
 });
 
 // 4. Deployments (PaaS Hub)
-app.get('/api/deployments', (req, res) => {
-  res.json(deployManager.getDeployments());
+app.get('/api/deployments', async (req, res) => {
+  try {
+    const list = await deployManager.getDeployments();
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/deployments', async (req, res) => {
@@ -626,8 +635,12 @@ app.post('/api/exec', async (req, res) => {
 // 8. Notes & Saved Comments / Snippets
 const notesFilePath = path.join(__dirname, '../data/notes.json');
 
-app.get('/api/notes', (req, res) => {
+app.get('/api/notes', async (req, res) => {
   try {
+    if (db.isConfigured()) {
+      const fromDb = await db.getSetting('notes_snippets');
+      if (Array.isArray(fromDb)) return res.json(fromDb);
+    }
     if (fs.existsSync(notesFilePath)) {
       const data = JSON.parse(fs.readFileSync(notesFilePath, 'utf8'));
       return res.json(data);
@@ -638,12 +651,15 @@ app.get('/api/notes', (req, res) => {
   }
 });
 
-app.post('/api/notes', (req, res) => {
+app.post('/api/notes', async (req, res) => {
   try {
     const notes = req.body;
     if (!Array.isArray(notes)) return res.status(400).json({ error: 'Expected array of notes' });
     fs.mkdirSync(path.dirname(notesFilePath), { recursive: true });
     fs.writeFileSync(notesFilePath, JSON.stringify(notes, null, 2), 'utf8');
+    if (db.isConfigured()) {
+      await db.setSetting('notes_snippets', notes).catch(() => {});
+    }
     res.json({ success: true, count: notes.length });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -653,8 +669,14 @@ app.post('/api/notes', (req, res) => {
 // Plain Text notes.txt endpoint (VSCode-style notepad)
 const notesTxtPath = path.join(__dirname, '../data/notes.txt');
 
-app.get('/api/notes-txt', (req, res) => {
+app.get('/api/notes-txt', async (req, res) => {
   try {
+    if (db.isConfigured()) {
+      const fromDb = await db.getSetting('notes');
+      if (fromDb && typeof fromDb.text === 'string') {
+        return res.json({ text: fromDb.text });
+      }
+    }
     if (fs.existsSync(notesTxtPath)) {
       const text = fs.readFileSync(notesTxtPath, 'utf8');
       return res.json({ text });
@@ -675,31 +697,48 @@ nginx -t && systemctl reload nginx
 `;
     fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
     fs.writeFileSync(notesTxtPath, initialText, 'utf8');
+    if (db.isConfigured()) {
+      await db.setSetting('notes', { text: initialText }).catch(() => {});
+    }
     res.json({ text: initialText });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/notes-txt', (req, res) => {
+app.post('/api/notes-txt', async (req, res) => {
   try {
     const { text } = req.body;
+    const cleanText = text !== undefined ? text : '';
     fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
-    fs.writeFileSync(notesTxtPath, text !== undefined ? text : '', 'utf8');
+    fs.writeFileSync(notesTxtPath, cleanText, 'utf8');
+    if (db.isConfigured()) {
+      await db.setSetting('notes', { text: cleanText }).catch(() => {});
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/notes-txt/append', (req, res) => {
+app.post('/api/notes-txt/append', async (req, res) => {
   try {
     const { snippet } = req.body;
     if (!snippet) return res.status(400).json({ error: 'Snippet is required' });
-    fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
-    let current = fs.existsSync(notesTxtPath) ? fs.readFileSync(notesTxtPath, 'utf8') : '';
+    let current = '';
+    if (db.isConfigured()) {
+      const fromDb = await db.getSetting('notes');
+      if (fromDb && typeof fromDb.text === 'string') current = fromDb.text;
+    }
+    if (!current && fs.existsSync(notesTxtPath)) {
+      current = fs.readFileSync(notesTxtPath, 'utf8');
+    }
     current = current.trimEnd() + '\n\n' + snippet.trim() + '\n';
+    fs.mkdirSync(path.dirname(notesTxtPath), { recursive: true });
     fs.writeFileSync(notesTxtPath, current, 'utf8');
+    if (db.isConfigured()) {
+      await db.setSetting('notes', { text: current }).catch(() => {});
+    }
     res.json({ success: true, text: current });
   } catch (err) {
     res.status(500).json({ error: err.message });

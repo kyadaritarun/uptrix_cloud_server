@@ -37,6 +37,15 @@ export const config = {
     privateKeyInline: env('VPS_PRIVATE_KEY')    // alternative: key contents (use \n for newlines)
   },
 
+  // --- Database Settings (PostgreSQL) ---
+  db: {
+    host: env('DB_HOST'),
+    port: parseInt(env('DB_PORT', '5432'), 10),
+    database: env('DB_NAME'),
+    user: env('DB_USER'),
+    password: env('DB_PASSWORD')
+  },
+
   // Only touch PostgreSQL's pg_hba.conf for remote access if you explicitly allow a network.
   // Example: POSTGRES_REMOTE_CIDR=203.0.113.7/32   (never use 0.0.0.0/0)
   postgresRemoteCidr: env('POSTGRES_REMOTE_CIDR')

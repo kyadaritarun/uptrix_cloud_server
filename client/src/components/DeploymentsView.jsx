@@ -314,7 +314,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                       {app.logs[app.logs.length - 1]}
                     </span>
                     <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                      Last updated: {new Date(app.lastDeployed).toLocaleTimeString()}
+                      Last updated: {app.lastDeployed ? new Date(app.lastDeployed).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) + ' IST' : 'N/A'}
                     </span>
                   </div>
                 )}

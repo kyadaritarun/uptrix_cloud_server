@@ -12,6 +12,7 @@ import {
   sanitizeAppName
 } from './validate.js';
 import { sslManager } from './sslManager.js';
+import { db } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = path.join(__dirname, '../data/deployments.json');
@@ -48,6 +49,12 @@ const tail = (text, lines = 25) => {
   return all.slice(-lines).join('\n');
 };
 
+export function formatLogTime(d = new Date()) {
+  const day = d.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  const time = d.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  return `${day} ${time} IST`;
+}
+
 class DeployManager extends EventEmitter {
   constructor() {
     super();
@@ -55,6 +62,30 @@ class DeployManager extends EventEmitter {
     this._saveTimer = null;
     this._deploying = false;  // true while a deployment pipeline is running
     this._load();
+    this._initDb();
+  }
+
+  async _initDb() {
+    if (!db.isConfigured()) return;
+    try {
+      const list = await db.getAllDeployments();
+      if (Array.isArray(list) && list.length > 0) {
+        this.deployments = list
+          .filter((d) => d && d.id && d.name && sanitizeAppName(d.name) === d.name)
+          .map((d) => {
+            d.logs = d.logs || [];
+            if (d.status === 'deploying') {
+              d.status = 'failed';
+              d.error = 'Interrupted: the control plane restarted while this deployment was running.';
+              d.logs.push(`[${formatLogTime()}] ❌ ${d.error}`);
+            }
+            d.repoUrl = stripUrlCredentials(d.repoUrl);
+            return d;
+          });
+      }
+    } catch (err) {
+      console.warn('[PostgreSQL] Could not load deployments:', err.message);
+    }
   }
 
   // ---------------------------------------------------------------- persistence
@@ -70,7 +101,7 @@ class DeployManager extends EventEmitter {
           if (d.status === 'deploying') {
             d.status = 'failed';
             d.error = 'Interrupted: the control plane restarted while this deployment was running.';
-            d.logs.push(`[${new Date().toLocaleTimeString()}] ❌ ${d.error}`);
+            d.logs.push(`[${formatLogTime()}] ❌ ${d.error}`);
           }
           d.repoUrl = stripUrlCredentials(d.repoUrl);
           return d;
@@ -93,6 +124,11 @@ class DeployManager extends EventEmitter {
       this._pushToVps().catch(() => {});
     } catch (err) {
       console.warn('Could not save deployments.json:', err.message);
+    }
+    if (db.isConfigured()) {
+      db.saveDeployments(this.deployments).catch((err) => {
+        console.warn('[PostgreSQL] Could not save deployments to DB:', err.message);
+      });
     }
   }
 
@@ -174,7 +210,17 @@ fi
     }
   }
 
-  getDeployments() {
+  async getDeployments() {
+    if (db.isConfigured() && !this._deploying) {
+      try {
+        const fromDb = await db.getAllDeployments();
+        if (Array.isArray(fromDb) && fromDb.length > 0) {
+          this.deployments = fromDb;
+        }
+      } catch (e) {
+        // keep current in-memory cache
+      }
+    }
     return this.deployments;
   }
 
@@ -188,7 +234,7 @@ fi
     return (msg) => {
       for (const part of String(msg).split('\n')) {
         if (!part.trim()) continue;
-        const line = `[${new Date().toLocaleTimeString()}] ${maskSecrets(part)}`;
+        const line = `[${formatLogTime()}] ${maskSecrets(part)}`;
         dep.logs.push(line);
         if (dep.logs.length > MAX_LOG_LINES) dep.logs.splice(0, dep.logs.length - MAX_LOG_LINES);
         if (onLog) onLog(line);
@@ -743,6 +789,9 @@ true`, { cwd: workDir });
     }
     this.deployments.splice(this.deployments.indexOf(dep), 1);
     this._save();
+    if (db.isConfigured()) {
+      await db.deleteDeployment(id).catch(() => {});
+    }
     return { success: true };
   }
 

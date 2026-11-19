@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { sshManager, shQuote } from './sshManager.js';
 import crypto from 'crypto';
 import { config } from './config.js';
+import { db } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,10 +13,29 @@ const metaFilePath = path.join(__dirname, '../data/containers_meta.json');
 const randomPassword = () => crypto.randomBytes(18).toString('base64url');
 
 class DockerManager {
+  constructor() {
+    this._metaCache = null;
+    this._initDb();
+  }
+
+  async _initDb() {
+    if (!db.isConfigured()) return;
+    try {
+      const fromDb = await db.getSetting('containers_meta');
+      if (fromDb && typeof fromDb === 'object') {
+        this._metaCache = fromDb;
+      }
+    } catch (e) {
+      console.warn('[PostgreSQL] Could not load containers_meta:', e.message);
+    }
+  }
+
   loadMeta() {
+    if (this._metaCache) return this._metaCache;
     try {
       if (fs.existsSync(metaFilePath)) {
-        return JSON.parse(fs.readFileSync(metaFilePath, 'utf8'));
+        this._metaCache = JSON.parse(fs.readFileSync(metaFilePath, 'utf8'));
+        return this._metaCache;
       }
     } catch (e) {
       console.error('Error loading containers_meta.json:', e);
@@ -23,12 +43,33 @@ class DockerManager {
     return {};
   }
 
+  async loadMetaAsync() {
+    if (db.isConfigured()) {
+      try {
+        const fromDb = await db.getSetting('containers_meta');
+        if (fromDb && typeof fromDb === 'object') {
+          this._metaCache = fromDb;
+          return this._metaCache;
+        }
+      } catch (e) {
+        // fallback
+      }
+    }
+    return this.loadMeta();
+  }
+
   saveMeta(data) {
+    this._metaCache = data;
     try {
       fs.mkdirSync(path.dirname(metaFilePath), { recursive: true });
       fs.writeFileSync(metaFilePath, JSON.stringify(data, null, 2), 'utf8');
     } catch (e) {
       console.error('Error saving containers_meta.json:', e);
+    }
+    if (db.isConfigured()) {
+      db.setSetting('containers_meta', data).catch((e) => {
+        console.warn('[PostgreSQL] Could not save containers_meta:', e.message);
+      });
     }
   }
   // Predefined ready-to-spin test & production server templates

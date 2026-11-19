@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import QRCode from 'qrcode';
 import { checkCredentials } from './auth.js';
 import { config } from './config.js';
+import { db } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TWO_FA_FILE = path.join(__dirname, '../data/2fa.json');
@@ -118,6 +119,19 @@ class TwoFactorManager {
     this.data = null;
     this.pendingSecret = null;
     this._load();
+    this._initDb();
+  }
+
+  async _initDb() {
+    if (!db.isConfigured()) return;
+    try {
+      const fromDb = await db.getSetting('2fa');
+      if (fromDb && typeof fromDb === 'object') {
+        this.data = fromDb;
+      }
+    } catch (e) {
+      console.warn('[PostgreSQL] Could not load 2fa:', e.message);
+    }
   }
 
   _load() {
@@ -140,6 +154,11 @@ class TwoFactorManager {
       fs.writeFileSync(TWO_FA_FILE, JSON.stringify(this.data, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (err) {
       console.error('Could not save 2fa.json:', err.message);
+    }
+    if (db.isConfigured()) {
+      db.setSetting('2fa', this.data).catch((e) => {
+        console.warn('[PostgreSQL] Could not save 2fa:', e.message);
+      });
     }
   }
 
@@ -247,6 +266,9 @@ class TwoFactorManager {
       }
     } catch (err) {
       // ignore
+    }
+    if (db.isConfigured()) {
+      db.setSetting('2fa', null).catch(() => {});
     }
 
     return {
