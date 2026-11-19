@@ -277,18 +277,34 @@ export default function App({ onLogout }) {
     if (action === 'redeploy') {
       const current = deployments.find(d => d.id === id);
       if (current) setSelectedLogsApp(current);
+    } else if (action === 'stop') {
+      setDeployments(prev => prev.map(d => d.id === id ? { ...d, status: 'stopped' } : d));
+    } else if (action === 'restart') {
+      setDeployments(prev => prev.map(d => d.id === id ? { ...d, status: 'deploying' } : d));
     }
-    const res = await fetch(`/api/deployments/${id}/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action })
-    });
-    const data = await res.json();
-    if (action === 'redeploy' && data.deployment) {
-      setSelectedLogsApp(data.deployment);
+
+    try {
+      const res = await fetch(`/api/deployments/${id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error || data.success === false) {
+        throw new Error(data.error || data.message || `Failed to execute ${action}`);
+      }
+      if (data.deployment) {
+        setDeployments(prev => prev.map(d => d.id === id ? { ...d, ...data.deployment } : d));
+        if (action === 'redeploy') {
+          setSelectedLogsApp(data.deployment);
+        }
+      }
+      await fetchDeployments();
+      showNotification(`Deployment ${action} command executed successfully.`);
+    } catch (err) {
+      await fetchDeployments();
+      showNotification(err.message || `Failed to ${action} deployment.`);
     }
-    await fetchDeployments();
-    showNotification(`Deployment ${action} command executed.`);
   };
 
   // 6. Process & Service Actions

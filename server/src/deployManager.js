@@ -132,6 +132,24 @@ class DeployManager extends EventEmitter {
     }
   }
 
+  async flushAsync() {
+    clearTimeout(this._saveTimer);
+    try {
+      fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+      fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
+      this._pushToVps().catch(() => {});
+    } catch (err) {
+      console.warn('Could not save deployments.json:', err.message);
+    }
+    if (db.isConfigured()) {
+      try {
+        await db.saveDeployments(this.deployments);
+      } catch (err) {
+        console.warn('[PostgreSQL] Could not save deployments to DB:', err.message);
+      }
+    }
+  }
+
   async syncWithVps() {
     const remoteFile = `${config.appsDir}/.uptrix-deployments.json`;
     const fallbackFile = `${config.appsDir}/cloud_server/server/data/deployments.json`;
@@ -748,6 +766,7 @@ true`, { cwd: workDir });
     }
     dep.status = 'stopped';
     this._logger(dep)('⏹️ Application stopped.');
+    await this.flushAsync();
     return dep;
   }
 
@@ -760,6 +779,7 @@ true`, { cwd: workDir });
         dep.status = 'failed';
         dep.error = tail(r.stderr || r.stdout) || 'pm2 restart failed';
         log(`❌ Restart failed: ${dep.error}`);
+        await this.flushAsync();
         throw new Error(dep.error);
       }
       try {
@@ -768,12 +788,14 @@ true`, { cwd: workDir });
         dep.status = 'failed';
         dep.error = err.message;
         log(`❌ ${err.message}`);
+        await this.flushAsync();
         return dep;
       }
     }
     dep.status = 'healthy';
     dep.error = '';
     log('🔄 Application restarted.');
+    await this.flushAsync();
     return dep;
   }
 

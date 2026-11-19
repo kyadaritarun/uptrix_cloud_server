@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, MoreHorizontal, Play } from 'lucide-react';
 import ManageDomainsModal from './ManageDomainsModal';
 
 export default function DeploymentsView({ deployments = [], onOpenDeploy, onAction, onOpenLogs, onRefresh }) {
@@ -156,6 +156,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
           {paginated.map((app, idx) => {
             const isHealthy = app.status === 'healthy';
             const isDeploying = app.status === 'deploying';
+            const isStopped = app.status === 'stopped';
             const itemNumber = (safePage - 1) * itemsPerPage + idx + 1;
 
             return (
@@ -184,9 +185,11 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                             ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
                             : isDeploying
                               ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/60'
-                              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
+                              : isStopped
+                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
                           }`}>
-                          {isHealthy ? 'Healthy & Serving' : isDeploying ? 'Deploying...' : app.status}
+                          {isHealthy ? 'Healthy & Serving' : isDeploying ? 'Deploying...' : isStopped ? 'Stopped' : (app.status || 'Unknown')}
                         </span>
                       </div>
                       <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 mt-1 flex-wrap">
@@ -265,27 +268,42 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                             onClick={() => setOpenMenuId(null)}
                           />
                           <div className="absolute right-0 top-full mt-1.5 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl py-1.5 z-30 animate-in fade-in duration-100">
-                            <button
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onAction(app.id, 'restart');
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                            >
-                              <RefreshCw size={13} className="text-slate-500" />
-                              <span>Restart Process</span>
-                            </button>
+                            {isStopped ? (
+                              <button
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onAction(app.id, 'restart');
+                                }}
+                                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                              >
+                                <Play size={13} className="text-emerald-500 fill-emerald-500" />
+                                <span>Start Process</span>
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onAction(app.id, 'restart');
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                >
+                                  <RefreshCw size={13} className="text-slate-500" />
+                                  <span>Restart Process</span>
+                                </button>
 
-                            <button
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onAction(app.id, 'stop');
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition"
-                            >
-                              <Square size={13} className="text-amber-500" />
-                              <span>Stop Process</span>
-                            </button>
+                                <button
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onAction(app.id, 'stop');
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition"
+                                >
+                                  <Square size={13} className="text-amber-500 fill-amber-500" />
+                                  <span>Stop Process</span>
+                                </button>
+                              </>
+                            )}
 
                             <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
 
