@@ -1,11 +1,7 @@
-import React, { useState, useRef } from 'react';
-import { X, Rocket, GitBranch, Globe, Folder, Key, UploadCloud, CheckCircle2, FileArchive, FolderTree, Sliders, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Rocket, GitBranch, Sliders, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 
 export default function DeployModal({ isOpen, onClose, onDeploy, existingDeployments = [] }) {
-  const [sourceType, setSourceType] = useState('git'); // 'git' or 'zip'
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [zipBase64, setZipBase64] = useState('');
-
   const [name, setName] = useState('');
   const [domain, setDomain] = useState('');
   const [deployPath, setDeployPath] = useState('');
@@ -20,26 +16,8 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
   const [buildCommand, setBuildCommand] = useState('npm install && npm run build --if-present');
   const [startCommand, setStartCommand] = useState('');
   const [loading, setLoading] = useState(false);
-  const fileInputRef = useRef(null);
 
   if (!isOpen) return null;
-
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
-      alert('This archive is over 100 MB. Re-create it without node_modules and .git (they are rebuilt on the server), or use the Git source.');
-    }
-    setSelectedFile(file);
-    if (!name) {
-      setName(file.name.replace(/\.[^/.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]/g, ''));
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setZipBase64(reader.result);
-    };
-    reader.readAsDataURL(file);
-  };
 
   const handleTypeChange = (newType) => {
     setType(newType);
@@ -64,10 +42,6 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (sourceType === 'zip' && !zipBase64) {
-      alert('Please select a ZIP file to upload.');
-      return;
-    }
 
     setLoading(true);
     try {
@@ -76,21 +50,15 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
         finalRepoUrl = finalRepoUrl.replace('https://', `https://${gitToken.trim()}@`);
       }
 
-      const defaultName = selectedFile 
-        ? selectedFile.name.replace(/\.[^/.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]/g, '')
-        : 'my-awesome-app';
-
       await onDeploy({
-        name: name || defaultName,
-        sourceType,
-        zipBase64: sourceType === 'zip' ? zipBase64 : null,
-        zipFileName: selectedFile ? selectedFile.name : null,
+        name: name ? name.trim() : 'my-awesome-app',
+        sourceType: 'git',
         domain: domain ? domain.trim() : '',
         deployPath: deployPath ? deployPath.trim() : '',
         subDir: subDir ? subDir.trim() : '',
         envVars: envVars ? envVars.trim() : '',
-        repoUrl: sourceType === 'git' ? finalRepoUrl : '',
-        branch,
+        repoUrl: finalRepoUrl,
+        branch: branch ? branch.trim() : 'main',
         type,
         port: parseInt(port, 10) || 3000,
         buildCommand,
@@ -129,86 +97,56 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-y-auto">
           <div className="p-6 space-y-5">
-            {/* Deployment Source Switcher: Git vs ZIP */}
+            {/* Git Repository URL */}
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
-                Deployment Source
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5 flex items-center gap-1.5">
+                <GitBranch size={14} className="text-indigo-500" />
+                <span>Git Repository URL</span>
               </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setSourceType('git')}
-                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border text-sm font-bold transition-all ${
-                    sourceType === 'git'
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-600 text-indigo-700 dark:text-indigo-300 shadow-sm ring-1 ring-indigo-600/20'
-                      : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <GitBranch size={16} />
-                  <span>Git Repository</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSourceType('zip')}
-                  className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl border text-sm font-bold transition-all ${
-                    sourceType === 'zip'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-700 dark:text-emerald-300 shadow-sm ring-1 ring-emerald-600/20'
-                      : 'bg-white dark:bg-slate-850 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <UploadCloud size={16} />
-                  <span>Upload ZIP Archive</span>
-                </button>
-              </div>
+              <input
+                type="url"
+                placeholder="https://github.com/username/repository.git"
+                value={repoUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRepoUrl(val);
+                  if (!name) {
+                    const guessed = val.trim().replace(/\.git$/, '').split('/').pop();
+                    if (guessed) setName(guessed.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
+                  }
+                }}
+                required
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+              />
             </div>
 
-            {/* ZIP File Upload Zone */}
-            {sourceType === 'zip' && (
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                  Project Archive (.zip)
-                </label>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept=".zip,.tar.gz"
-                  className="hidden"
-                />
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`p-6 border-2 border-dashed rounded-xl text-center cursor-pointer transition ${
-                    selectedFile
-                      ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30'
-                      : 'border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 hover:border-indigo-400 dark:hover:border-indigo-500'
-                  }`}
-                >
-                  {selectedFile ? (
-                    <div className="flex flex-col items-center gap-2">
-                      <CheckCircle2 size={32} className="text-emerald-600 dark:text-emerald-400" />
-                      <div className="text-sm font-bold text-slate-900 dark:text-white">{selectedFile.name}</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • Ready to upload & extract
-                      </div>
-                      <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline mt-1">
-                        Click to choose a different file
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center gap-2">
-                      <FileArchive size={32} className="text-slate-400" />
-                      <div className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                        Click to choose or drop your project .zip
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Compress your project folder into a .zip and upload directly
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {/* GitHub Token / Access Token */}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                GitHub Token / Access Token (Private Repositories)
+              </label>
+              <input
+                type="password"
+                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx (Leave blank if public)"
+                value={gitToken}
+                onChange={(e) => setGitToken(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+              />
+            </div>
+
+            {/* Branch */}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                Branch
+              </label>
+              <input
+                type="text"
+                placeholder="main"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+              />
+            </div>
 
             {/* Application Name */}
             <div>
@@ -345,7 +283,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
                     className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                   />
                   <span className="block text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Paste your <code>.env</code> file content here. Existing <code>.env</code> in your repository/archive is preserved automatically.
+                    Paste your <code>.env</code> file content here. Existing <code>.env</code> in your repository is preserved automatically.
                   </span>
                 </div>
               )}
@@ -373,50 +311,6 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
                 ))}
               </div>
             </div>
-
-            {/* Git Fields (when sourceType === 'git') */}
-            {sourceType === 'git' && (
-              <>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                    Git Repository URL
-                  </label>
-                  <input
-                    type="url"
-                    placeholder="https://github.com/username/repository.git"
-                    value={repoUrl}
-                    onChange={(e) => setRepoUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                    GitHub Token / Access Token (Private Repositories)
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx (Leave blank if public)"
-                    value={gitToken}
-                    onChange={(e) => setGitToken(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                    Branch
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="main"
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
-                  />
-                </div>
-              </>
-            )}
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
@@ -491,7 +385,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
               disabled={loading}
               className="px-5 py-2 text-sm font-bold text-white bg-cyan-600 hover:bg-cyan-700 rounded-lg shadow-sm hover:shadow transition disabled:opacity-50"
             >
-              {loading ? 'Processing & Deploying...' : (sourceType === 'zip' ? 'Upload & Deploy' : 'Deploy Application')}
+              {loading ? 'Processing & Deploying...' : 'Deploy Application'}
             </button>
           </div>
         </form>

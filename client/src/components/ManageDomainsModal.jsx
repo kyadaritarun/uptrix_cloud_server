@@ -210,7 +210,7 @@ export default function ManageDomainsModal({ app, onClose, onUpdated }) {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="e.g. admin.tarunkyadari.in or career.mydomain.com"
+                  placeholder="e.g. career.mydomain.com"
                   value={newDomain}
                   onChange={(e) => setNewDomain(e.target.value)}
                   disabled={submitting}
