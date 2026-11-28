@@ -195,22 +195,33 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                         </span>
                         <span>Type: <strong className="font-semibold text-slate-700 dark:text-slate-300">{app.type || 'Node.js'}</strong></span>
                         <span>Port: <strong className="font-mono font-bold text-sky-600 dark:text-sky-400">{app.port || 3000}</strong></span>
-                        {app.domain && (
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>Domains:</span>
-                            {String(app.domain).split(/[\s,]+/).filter(Boolean).map((d) => (
+                        {app.domain && (() => {
+                          const domainList = String(app.domain).split(/[\s,]+/).filter(Boolean);
+                          if (domainList.length === 0) return null;
+                          return (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>Domains:</span>
                               <a
-                                key={d}
-                                href={`http://${d}`}
+                                href={`http://${domainList[0]}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="font-mono text-slate-700 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-[11px] hover:underline"
                               >
-                                {d}
+                                {domainList[0]}
                               </a>
-                            ))}
-                          </div>
-                        )}
+                              {domainList.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setManagingDomainsApp(app)}
+                                  title={`Additional domains:\n${domainList.slice(1).join('\n')}\nClick to manage domains`}
+                                  className="font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer"
+                                >
+                                  +{domainList.length - 1}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
