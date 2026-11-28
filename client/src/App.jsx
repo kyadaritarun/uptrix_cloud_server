@@ -6,6 +6,7 @@ import DaemonHealthRadar from './components/DaemonHealthRadar';
 import TopProcessesCard from './components/TopProcessesCard';
 import TestServersView from './components/TestServersView';
 import DeploymentsView from './components/DeploymentsView';
+import ApplicationLogsView from './components/ApplicationLogsView';
 import TerminalView from './components/TerminalView';
 import ProcessesView from './components/ProcessesView';
 import FirewallSecurityView from './components/FirewallSecurityView';
@@ -546,11 +547,24 @@ export default function App({ onLogout }) {
             />
           )}
 
+          {/* TAB: APPLICATION RUNTIME LOGS */}
+          {currentTab === 'applogs' && (
+            <ApplicationLogsView 
+              deployments={deployments}
+              onOpenTerminalWithCmd={(cmd) => {
+                setTerminalInitialCmd(cmd);
+                setTab('terminal');
+                showNotification(`Transferred command to Web Terminal: ${cmd}`);
+              }}
+            />
+          )}
+
           {/* TAB 4: WEB TERMINAL */}
           {currentTab === 'terminal' && (
             <TerminalView 
               vpsStatus={vpsStatus} 
-              initialCommand={terminalInitialCmd} 
+              initialCommand={terminalInitialCmd}
+              onConsumeInitialCommand={() => setTerminalInitialCmd('')}
             />
           )}
 

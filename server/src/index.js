@@ -386,6 +386,17 @@ app.post('/api/deployments/:id/action', async (req, res) => {
   }
 });
 
+app.get('/api/deployments/:id/runtime-logs', async (req, res) => {
+  const { id } = req.params;
+  const { lines } = req.query;
+  try {
+    const data = await deployManager.getRuntimeLogs(id, lines);
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 app.get('/api/deployments/:id/domains', async (req, res) => {
   const { id } = req.params;
   try {

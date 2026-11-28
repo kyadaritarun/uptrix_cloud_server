@@ -4,7 +4,7 @@ import { Terminal as TerminalIcon, Trash, Zap } from 'lucide-react';
 import { Terminal } from 'xterm';
 import { FitAddon } from '@xterm/addon-fit';
 
-export default function TerminalView({ vpsStatus, initialCommand }) {
+export default function TerminalView({ vpsStatus, initialCommand, onConsumeInitialCommand }) {
   const terminalRef = useRef(null);
   const termInstanceRef = useRef(null);
   const wsRef = useRef(null);
@@ -61,8 +61,12 @@ export default function TerminalView({ vpsStatus, initialCommand }) {
     ws.onopen = () => {
       setIsConnected(true);
       if (initialCommand) {
+        const cmdToRun = initialCommand;
+        if (onConsumeInitialCommand) onConsumeInitialCommand();
         setTimeout(() => {
-          ws.send(JSON.stringify({ type: 'input', data: `${initialCommand}\n` }));
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'input', data: `${cmdToRun}\n` }));
+          }
         }, 500);
       }
     };

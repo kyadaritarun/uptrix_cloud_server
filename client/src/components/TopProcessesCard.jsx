@@ -102,7 +102,7 @@ export default function TopProcessesCard({ processes, onKillProcess, onNavigateP
         <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800/80">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-bold">
+              <tr className="bg-gradient-to-r from-sky-100 via-blue-100 to-cyan-100 dark:from-sky-950/80 dark:via-blue-950/80 dark:to-cyan-950/80 border-b border-sky-200 dark:border-sky-800/80 text-[10px] uppercase tracking-wider text-sky-900 dark:text-sky-200 font-bold">
                 <th className="py-2.5 px-3.5">Rank</th>
                 <th className="py-2.5 px-3.5">Process / Binary</th>
                 <th className="py-2.5 px-3.5">PID</th>

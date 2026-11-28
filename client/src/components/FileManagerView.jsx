@@ -525,7 +525,7 @@ export default function FileManagerView() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 font-bold">
+                <tr className="bg-gradient-to-r from-sky-100 via-blue-100 to-cyan-100 dark:from-sky-950/80 dark:via-blue-950/80 dark:to-cyan-950/80 border-b border-sky-200 dark:border-sky-800/80 text-[11px] uppercase tracking-wider text-sky-900 dark:text-sky-200 font-bold">
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Size</th>
                   <th className="py-3 px-4">Permissions</th>

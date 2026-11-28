@@ -6,6 +6,7 @@ import {
   Cpu, 
   FolderTree, 
   FileText,
+  ScrollText,
   Wifi,
   ShieldCheck,
   Lock
@@ -15,6 +16,7 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
   const navItems = [
     { id: 'overview', label: 'Overview & Load', icon: LayoutDashboard },
     { id: 'deployments', label: 'Deployments', icon: Rocket },
+    { id: 'applogs', label: 'Application Logs', icon: ScrollText },
     { id: 'terminal', label: 'Web Terminal', icon: Terminal },
     { id: 'processes', label: 'Processes & Services', icon: Cpu },
     { id: 'security', label: 'Firewall & Security', icon: ShieldCheck },

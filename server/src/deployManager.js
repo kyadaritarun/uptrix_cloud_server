@@ -242,6 +242,112 @@ fi
     return this.deployments;
   }
 
+  /**
+   * Strips PM2 noise from log output:
+   * - Removes "[TAILING]..." header lines
+   * - Replaces "/home/.../.pm2/logs/...-error.log last N lines:" with clean section dividers
+   * - Strips the "217|app_name | " prefix (or converts to "[app_name] " when combining all apps)
+   * - Collapses excessive blank lines
+   */
+  _cleanPm2Output(raw, preserveAppPrefix = false) {
+    return raw
+      .split('\n')
+      .filter(line => !line.startsWith('[TAILING]'))
+      .map(line => {
+        // Replace raw PM2 file header with clean divider
+        const errMatch = line.match(/\/.+\.pm2\/logs\/(.+)-error\.log last \d+ lines:/);
+        if (errMatch) return `═══ ${errMatch[1]} • stderr (error.log) ═══`;
+        const outMatch = line.match(/\/.+\.pm2\/logs\/(.+)-out\.log last \d+ lines:/);
+        if (outMatch) return `═══ ${outMatch[1]} • stdout (out.log) ═══`;
+
+        // Strip or format PM2 process prefix "217|main_h | "
+        const prefixMatch = line.match(/^\d+\|([^|\s]+)\s*\|\s?(.*)$/);
+        if (prefixMatch) {
+          return preserveAppPrefix ? `[${prefixMatch[1].trim()}] ${prefixMatch[2]}` : prefixMatch[2];
+        }
+        return line;
+      })
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  async getRuntimeLogs(id, lines = 100) {
+    const lineCount = Math.min(500, Math.max(10, parseInt(lines, 10) || 100));
+
+    if (id === 'all') {
+      if (sshManager.isConnected) {
+        const out = await this._exec(`pm2 logs --lines ${lineCount} --nostream 2>&1 | tail -n ${lineCount * 2}`, { timeoutMs: 15000 });
+        const output = (out.stdout || '') + (out.stderr ? `\n${out.stderr}` : '');
+        return {
+          id: 'all',
+          name: 'All Applications',
+          type: 'pm2',
+          lines: lineCount,
+          output: this._cleanPm2Output(output, true) || 'No PM2 logs found.'
+        };
+      }
+      return {
+        id: 'all',
+        name: 'All Applications',
+        type: 'pm2',
+        lines: lineCount,
+        output: 'VPS SSH not currently connected. Connect your VPS to stream live logs.'
+      };
+    }
+
+    const dep = this.deployments.find((d) => d.id === id || d.name === id);
+    if (!dep) throw new Error('Deployment not found');
+    const safeName = sanitizeAppName(dep.name);
+
+    if (sshManager.isConnected) {
+      if (dep.type === 'Dockerfile') {
+        const out = await this._exec(`docker logs --tail ${lineCount} ${shQuote(safeName)} 2>&1`, { timeoutMs: 15000 });
+        const output = (out.stdout || '') + (out.stderr ? `\n${out.stderr}` : '');
+        return {
+          id: dep.id,
+          name: dep.name,
+          type: 'docker',
+          lines: lineCount,
+          output: output.trim() || 'No Docker container logs found.'
+        };
+      } else {
+        const cmd = `pm2 logs ${shQuote(safeName)} --lines ${lineCount} --nostream 2>&1`;
+        const out = await this._exec(cmd, { timeoutMs: 15000 });
+        let output = (out.stdout || '') + (out.stderr ? `\n${out.stderr}` : '');
+        output = this._cleanPm2Output(output);
+        if (!output && dep.logs && dep.logs.length > 0) {
+          output = `No runtime console output yet.\n--- Last Deployment Pipeline Logs ---\n${dep.logs.slice(-lineCount).join('\n')}`;
+        }
+        return {
+          id: dep.id,
+          name: dep.name,
+          type: 'pm2',
+          lines: lineCount,
+          output: output || 'No PM2 logs found for this application.'
+        };
+      }
+    }
+
+    if (dep.logs && dep.logs.length > 0) {
+      return {
+        id: dep.id,
+        name: dep.name,
+        type: dep.type || 'pm2',
+        lines: lineCount,
+        output: `[Notice: VPS SSH not currently connected. Showing saved deployment history]\n\n${dep.logs.join('\n')}`
+      };
+    }
+
+    return {
+      id: dep.id,
+      name: dep.name,
+      type: dep.type || 'pm2',
+      lines: lineCount,
+      output: 'No logs available. Connect to VPS via SSH to stream live logs.'
+    };
+  }
+
   _get(id) {
     const dep = this.deployments.find((d) => d.id === id);
     if (!dep) throw new Error('Deployment not found');
