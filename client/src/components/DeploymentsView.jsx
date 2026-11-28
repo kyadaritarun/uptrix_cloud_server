@@ -64,13 +64,13 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="-mt-3 sm:-mt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Rocket size={22} className="text-cyan-600 dark:text-cyan-400" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Rocket size={18} className="text-cyan-600 dark:text-cyan-400 shrink-0" />
             App Deployments & Production Pipelines
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Deploy web apps and APIs directly from Git.
           </p>
         </div>
@@ -172,10 +172,6 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                       className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 flex items-center justify-center font-mono font-bold text-xs text-slate-700 dark:text-slate-300 shadow-2xs shrink-0 select-none"
                     >
                       {itemNumber < 10 ? `0${itemNumber}` : itemNumber}
-                    </div>
-
-                    <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800/80 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shadow-xs shrink-0">
-                      <Globe size={19} />
                     </div>
 
                     <div>

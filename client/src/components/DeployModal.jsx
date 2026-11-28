@@ -359,7 +359,7 @@ export default function DeployModal({ isOpen, onClose, onDeploy, existingDeploym
               <input
                 type="text"
                 value={startCommand}
-                placeholder={type === 'Static' ? "Leave empty: NovaCloud automatically serves dist/ folder" : "Leave empty to auto-detect (npm start, main file...)"}
+                placeholder={type === 'Static' ? "Leave empty: NovaClouds automatically serves dist/ folder" : "Leave empty to auto-detect (npm start, main file...)"}
                 onChange={(e) => setStartCommand(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
               />

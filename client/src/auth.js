@@ -3,7 +3,10 @@ const KEY = 'uptrix_token';
 
 export const getToken = () => sessionStorage.getItem(KEY) || '';
 export const setToken = (token) => sessionStorage.setItem(KEY, token);
-export const clearToken = () => sessionStorage.removeItem(KEY);
+export const clearToken = () => {
+  sessionStorage.removeItem(KEY);
+  sessionStorage.removeItem('uptrix_user');
+};
 
 /** WebSocket URL that carries the login token (browsers cannot set headers on WebSockets). */
 export function wsUrl(type) {

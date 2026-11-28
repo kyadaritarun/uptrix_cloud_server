@@ -152,17 +152,18 @@ export default function DaemonHealthRadar({ daemons, onQuickAction, onNavigateTa
                   <span>Port {daemon.port}</span>
                 </div>
 
-                <button
-                  onClick={() => handleAction(daemon.id)}
-                  title="Trigger maintenance or inspect"
-                  className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
-                >
-                  {daemon.id === 'nginx' && <span>Reload</span>}
-                  {daemon.id === 'postgresql' && <span>Sandboxes</span>}
-                  {daemon.id === 'docker' && <span>Prune</span>}
-                  {daemon.id === 'ssh' && <span>Terminal</span>}
-                  <span>→</span>
-                </button>
+                {daemon.id !== 'postgresql' && (
+                  <button
+                    onClick={() => handleAction(daemon.id)}
+                    title="Trigger maintenance or inspect"
+                    className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
+                  >
+                    {daemon.id === 'nginx' && <span>Reload</span>}
+                    {daemon.id === 'docker' && <span>Prune</span>}
+                    {daemon.id === 'ssh' && <span>Terminal</span>}
+                    <span>→</span>
+                  </button>
+                )}
               </div>
             </div>
           );

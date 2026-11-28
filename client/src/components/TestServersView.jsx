@@ -33,13 +33,13 @@ export default function TestServersView({ servers, vpsStatus, onOpenCreate, onAc
   return (
     <div className="flex flex-col gap-6">
       {/* Header bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="-mt-3 sm:-mt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Boxes size={22} className="text-indigo-600 dark:text-indigo-400" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Boxes size={18} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
             PostgreSQL Databases &amp; pgAdmin 4 Services
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Deploy instant PostgreSQL 16 databases and pgAdmin 4 Web GUIs directly on your VPS.
           </p>
         </div>

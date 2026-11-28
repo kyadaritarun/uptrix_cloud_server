@@ -30,12 +30,12 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
         <div className="flex items-center gap-3">
           <img 
             src="/new brand.png" 
-            alt="NovaCloud Logo" 
+            alt="NovaClouds Logo" 
             className="h-9 w-auto object-contain block drop-shadow-[0_2px_8px_rgba(6,182,212,0.35)]"
           />
           <div className="flex flex-col justify-center">
             <span className="text-[19px] font-black tracking-[-0.03em] leading-none text-slate-900 dark:text-white">
-              Nova<span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 dark:from-sky-400 dark:via-cyan-300 dark:to-cyan-200 bg-clip-text text-transparent">Cloud</span>
+              Nova<span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 dark:from-sky-400 dark:via-cyan-300 dark:to-cyan-200 bg-clip-text text-transparent">Clouds</span>
             </span>
             <span className="text-[9.5px] font-bold tracking-[0.14em] text-slate-400 dark:text-slate-500 uppercase mt-1.5 leading-none">
               Control Plane

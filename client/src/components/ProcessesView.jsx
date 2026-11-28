@@ -11,15 +11,22 @@ export default function ProcessesView({ processes, services, onKillProcess, onSe
     p.user.toLowerCase().includes(search.toLowerCase())
   );
 
+  const getBarWidth = (val) => {
+    const num = parseFloat(val) || 0;
+    if (num <= 0) return 0;
+    if (num <= 5) return Math.min(90, Math.max(4, num * 18));
+    return Math.min(100, 90 + ((num - 5) / 95) * 10);
+  };
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="-mt-3 sm:-mt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Cpu size={22} className="text-amber-500" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Cpu size={18} className="text-amber-500 shrink-0" />
             System Processes & Background Services
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Inspect resource-heavy processes, terminate hanging tasks, and manage systemctl services directly.
           </p>
         </div>
@@ -92,14 +99,30 @@ export default function ProcessesView({ processes, services, onKillProcess, onSe
                     <td className="py-3 px-4 font-mono font-bold text-sky-600 dark:text-sky-400">{p.pid}</td>
                     <td className="py-3 px-4 text-slate-500 dark:text-slate-400">{p.user}</td>
                     <td className="py-3 px-4">
-                      <span className={`font-mono font-bold ${
-                        p.cpu > 15 ? 'text-rose-600 dark:text-rose-400' : (p.cpu > 5 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300')
-                      }`}>
-                        {p.cpu}%
-                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-14 sm:w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+                          <div 
+                            className="h-full rounded-full bg-indigo-500 dark:bg-indigo-400 transition-all duration-300"
+                            style={{ width: `${getBarWidth(p.cpu)}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-white min-w-[38px]">
+                          {p.cpu}%
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
-                      {p.mem}%
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-14 sm:w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+                          <div 
+                            className="h-full rounded-full bg-cyan-500 dark:bg-cyan-400 transition-all duration-300"
+                            style={{ width: `${getBarWidth(p.mem)}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-white min-w-[38px]">
+                          {p.mem}%
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-bold text-slate-800 dark:text-slate-200">{p.command}</td>
                     <td className="py-3 px-4 max-w-[260px] truncate text-slate-400 dark:text-slate-500 font-mono">

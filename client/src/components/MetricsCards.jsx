@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Cpu, HardDrive, Database, Activity, Clock, ShieldCheck, Server } from 'lucide-react';
+import { Cpu, HardDrive, Database, Activity } from 'lucide-react';
 
 function Sparkline({ data = [], strokeColor = '#6366f1', gradientId = 'cpuGrad', fillColor = '#6366f1', height = 38 }) {
   if (!data || data.length < 2) return null;
@@ -104,7 +104,6 @@ export default function MetricsCards({ metrics, osInfo }) {
   const memory = data.memory || { totalMb: 4096, usedMb: 1024, freeMb: 3072, usagePercent: 25 };
   const disk = data.disk || { totalMb: 50000, usedMb: 15000, usagePercent: 30 };
   const loadAvg = data.loadAvg || [0.15, 0.20, 0.22];
-  const uptime = data.uptime || osInfo?.uptime || 'Active';
 
   const memTotalGb = ((memory.totalMb || 0) / 1024).toFixed(1);
   const memUsedGb = ((memory.usedMb || 0) / 1024).toFixed(1);
@@ -166,60 +165,23 @@ export default function MetricsCards({ metrics, osInfo }) {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Top Executive Server Banner */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between flex-wrap gap-4 transition-colors">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500/15 to-cyan-500/15 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-sm">
-            <Server size={22} />
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                {osInfo?.hostname || 'srv1436534'}
-              </h3>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Telemetry Active
-              </span>
-            </div>
-
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              {osInfo?.distro || 'Ubuntu 24.04.4 LTS'} • Linux {osInfo?.kernel?.split(' ')[0] || '6.8.0'} • {cpu.cores || 4} vCPU Cores
-            </p>
-          </div>
+    <div className="flex flex-col gap-6">
+      {/* Overview Welcome Header */}
+      <div className="-mt-3 sm:-mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 -mb-1">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <span>Welcome to <span className="bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-400 dark:from-sky-400 dark:via-cyan-300 dark:to-cyan-200 bg-clip-text text-transparent font-extrabold">NovaClouds</span></span>
+          </h2>
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Real-time VPS telemetry, server performance, and active daemons.
+          </p>
         </div>
 
-        {/* Stats on the right */}
-        <div className="flex items-center gap-6 sm:gap-8 flex-wrap">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400">
-              <Clock size={18} />
-            </div>
-            <div>
-              <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                System Uptime
-              </div>
-              <div className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                {uptime || 'Active'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck size={18} />
-            </div>
-            <div>
-              <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                System Health
-              </div>
-              <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                All Daemons Online
-              </div>
-            </div>
-          </div>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Live Telemetry Active
+          </span>
         </div>
       </div>
 

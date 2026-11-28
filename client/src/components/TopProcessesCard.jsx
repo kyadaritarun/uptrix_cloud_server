@@ -18,6 +18,13 @@ export default function TopProcessesCard({ processes, onKillProcess, onNavigateP
     return base.split('/').pop();
   };
 
+  const getBarWidth = (val) => {
+    const num = parseFloat(val) || 0;
+    if (num <= 0) return 0;
+    if (num <= 5) return Math.min(90, Math.max(4, num * 18));
+    return Math.min(100, 90 + ((num - 5) / 95) * 10);
+  };
+
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col gap-4">
       {/* Card Header */}
@@ -138,21 +145,31 @@ export default function TopProcessesCard({ processes, onKillProcess, onNavigateP
                     </td>
 
                     <td className="py-2.5 px-3.5">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-xs font-bold ${
-                        cpuVal >= 30
-                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60'
-                          : cpuVal >= 10
-                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/60'
-                            : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900/60'
-                      }`}>
-                        {p.cpu}%
-                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-14 sm:w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+                          <div 
+                            className="h-full rounded-full bg-indigo-500 dark:bg-indigo-400 transition-all duration-300"
+                            style={{ width: `${getBarWidth(cpuVal)}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-white min-w-[38px]">
+                          {p.cpu}%
+                        </span>
+                      </div>
                     </td>
 
-                    <td className="py-2.5 px-3.5 font-mono font-semibold text-slate-700 dark:text-slate-300 text-xs">
-                      <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80">
-                        {p.mem}%
-                      </span>
+                    <td className="py-2.5 px-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-14 sm:w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+                          <div 
+                            className="h-full rounded-full bg-cyan-500 dark:bg-cyan-400 transition-all duration-300"
+                            style={{ width: `${getBarWidth(memVal)}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-white min-w-[38px]">
+                          {p.mem}%
+                        </span>
+                      </div>
                     </td>
 
                     <td className="py-2.5 px-3.5 text-right">

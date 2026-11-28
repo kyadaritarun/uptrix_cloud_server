@@ -271,34 +271,34 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
   return (
     <div className="flex flex-col gap-6">
       {/* 1. Master SSL Control Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-colors">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm bg-gradient-to-br from-indigo-500/20 to-teal-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
-            <Lock size={28} />
+      <div className="-mt-3 sm:-mt-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 transition-colors">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center shadow-xs bg-gradient-to-br from-indigo-500/20 to-teal-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+            <Lock size={20} />
           </div>
 
           <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                 SSL Certificates & HTTPS
               </h2>
-              <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-bold border ${
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                 certbotInstalled
                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
                   : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
               }`}>
-                <span className={`w-2 h-2 rounded-full ${certbotInstalled ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${certbotInstalled ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
                 {certbotInstalled ? 'Certbot Engine Ready' : 'Certbot Standby'}
               </span>
 
               {autoRenewActive && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60">
-                  <Clock size={11} /> Auto-Renew Active
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60">
+                  <Clock size={10} /> Auto-Renew Active
                 </span>
               )}
             </div>
 
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Automated TLS certificate provisioning via Let’s Encrypt • Automatic Nginx HTTPS redirection
             </p>
           </div>

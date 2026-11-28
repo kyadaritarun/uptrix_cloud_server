@@ -377,13 +377,13 @@ export default function FileManagerView() {
       )}
 
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="-mt-3 sm:-mt-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <FolderTree size={22} className="text-indigo-600 dark:text-indigo-400" />
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <FolderTree size={18} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
             Remote File Explorer &amp; Server Storage
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Navigate directories, live edit code &amp; .env configs, and instantly deploy or restart services with 1 click.
           </p>
         </div>

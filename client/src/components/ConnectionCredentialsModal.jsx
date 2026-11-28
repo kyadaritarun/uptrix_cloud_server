@@ -227,7 +227,7 @@ URL=http://${host}:${mainPort}
                   onClick={handleSaveToNotes}
                   disabled={notesStatus === 'saving'}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition"
-                  title="Append to notes.txt in NovaCloud"
+                  title="Append to notes.txt in NovaClouds"
                 >
                   <FileText size={13} className="text-amber-500" />
                   <span>
