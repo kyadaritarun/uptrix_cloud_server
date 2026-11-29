@@ -59,8 +59,9 @@ app.use(cors({
   credentials: true
 }));
 
-// Large archives are only expected on the deployments endpoint; everything else stays small.
+// Large archives/uploads are scoped to deployments & file upload endpoints; everything else stays compact.
 app.use('/api/deployments', express.json({ limit: `${config.uploadLimitMb * 1.4}mb` }));
+app.use('/api/files/upload', express.json({ limit: '40mb' }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -453,130 +454,256 @@ app.post('/api/deployments/:id/domains', async (req, res) => {
 
 // 5. System Processes & Services
 app.get('/api/processes', async (req, res) => {
-  if (sshManager.isConnected) {
-    const procs = await sshManager.getProcesses();
-    return res.json(procs);
+  try {
+    if (sshManager.isConnected) {
+      const procs = await sshManager.getProcesses();
+      return res.json(procs);
+    }
+    res.json(simulator.processes);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to inspect processes' });
   }
-  res.json(simulator.processes);
 });
 
 app.post('/api/processes/kill', async (req, res) => {
-  const { pid } = req.body;
-  if (!Number.isInteger(Number(pid)) || Number(pid) <= 1) {
-    return res.status(400).json({ success: false, message: 'Invalid PID' });
+  const { pid } = req.body || {};
+  const numPid = Number(pid);
+  if (!Number.isInteger(numPid) || numPid <= 1) {
+    return res.status(400).json({ success: false, message: 'Cannot terminate PID 1 or invalid PID' });
   }
   try {
     if (sshManager.isConnected) {
-      await sshManager.killProcess(pid);
-      return res.json({ success: true, message: `Killed PID ${pid}` });
+      const result = await sshManager.killProcess(numPid);
+      return res.json(result);
     }
-    simulator.processes = simulator.processes.filter(p => p.pid !== String(pid));
-    res.json({ success: true, message: `[Simulated] Terminated PID ${pid}` });
+    simulator.processes = simulator.processes.filter(p => String(p.pid) !== String(numPid));
+    res.json({ success: true, message: `[Simulated] Terminated PID ${numPid}` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: err.message || `Failed to terminate PID ${numPid}` });
   }
 });
 
 app.get('/api/services', async (req, res) => {
-  if (sshManager.isConnected) {
-    const services = await sshManager.getServices();
-    return res.json(services);
+  try {
+    if (sshManager.isConnected) {
+      const services = await sshManager.getServices();
+      return res.json(services);
+    }
+    res.json(simulator.services);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to inspect services' });
   }
-  res.json(simulator.services);
 });
 
 app.post('/api/services/:name/action', async (req, res) => {
   const { name } = req.params;
-  const { action } = req.body;
+  const { action } = req.body || {};
+  const validActions = ['start', 'stop', 'restart', 'reload'];
+  if (!validActions.includes(action)) {
+    return res.status(400).json({ success: false, message: `Unsupported service action: ${action}` });
+  }
   try {
     if (sshManager.isConnected) {
-      await sshManager.controlService(name, action);
-      return res.json({ success: true, message: `Service ${name} ${action} command sent` });
+      const result = await sshManager.controlService(name, action);
+      return res.json(result);
     }
     const s = simulator.services.find(item => item.name === name);
     if (s) {
       s.status = action === 'stop' ? 'inactive' : 'active';
+      s.subState = action === 'stop' ? 'dead' : (s.name === 'ufw' ? 'exited' : 'running');
     }
     res.json({ success: true, message: `[Simulated] ${name} is now ${s ? s.status : 'active'}` });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: err.message || `Failed to ${action} service ${name}` });
   }
 });
 
-// 6. File Manager
+// 6. File Manager & Server Storage
 app.get('/api/files', async (req, res) => {
-  const dirPath = req.query.path || '/var/www';
+  const dirPath = req.query.path || '/opt/uptrix-apps';
   try {
     if (sshManager.isConnected) {
       const files = await sshManager.listFiles(dirPath);
       return res.json(files);
     }
-    res.json(simulator.files);
+    res.json(simulator.listFiles(dirPath));
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });
 
-app.post('/api/files/read', async (req, res) => {
-  const { filePath } = req.body;
+app.get('/api/files/storage', async (req, res) => {
+  const dirPath = req.query.path || '/opt/uptrix-apps';
   try {
     if (sshManager.isConnected) {
-      const content = await sshManager.readFile(filePath);
-      return res.json({ content });
+      const storage = await sshManager.getStorageOverview(dirPath);
+      return res.json(storage);
     }
-    res.json({ content: '// Simulated file content\nconsole.log("Hello from simulated VPS");' });
+    res.json(simulator.getStorageOverview(dirPath));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to read server storage metrics' });
+  }
+});
+
+app.post('/api/files/analyze-sizes', async (req, res) => {
+  const { dirPath } = req.body || {};
+  if (!dirPath) return res.status(400).json({ error: 'Directory path is required' });
+  try {
+    if (sshManager.isConnected) {
+      const sizes = await sshManager.analyzeFolderSizes(dirPath);
+      return res.json({ success: true, sizes });
+    }
+    const sizes = simulator.analyzeFolderSizes(dirPath);
+    res.json({ success: true, sizes });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+app.post('/api/files/clean-logs', async (req, res) => {
+  try {
+    if (sshManager.isConnected) {
+      const result = await sshManager.cleanSystemLogs();
+      return res.json(result);
+    }
+    res.json(simulator.cleanSystemLogs());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/read', async (req, res) => {
+  const { filePath } = req.body || {};
+  if (!filePath) return res.status(400).json({ error: 'File path is required' });
+  try {
+    if (sshManager.isConnected) {
+      const content = await sshManager.readFile(filePath);
+      return res.json({ content });
+    }
+    res.json({ content: simulator.readFile(filePath) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/files/write', async (req, res) => {
-  const { filePath, content } = req.body;
+  const { filePath, content } = req.body || {};
+  if (!filePath) return res.status(400).json({ error: 'File path is required' });
   try {
     if (sshManager.isConnected) {
       await sshManager.writeFile(filePath, content);
       return res.json({ success: true });
     }
-    res.json({ success: true, message: 'Saved in simulation' });
+    res.json(simulator.writeFile(filePath, content));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/create-file', async (req, res) => {
+  const { filePath, content = '' } = req.body || {};
+  if (!filePath) return res.status(400).json({ error: 'File path is required' });
+  try {
+    if (sshManager.isConnected) {
+      await sshManager.writeFile(filePath, content);
+      return res.json({ success: true, filePath: cleanRemotePath(filePath) });
+    }
+    res.json(simulator.writeFile(cleanRemotePath(filePath), content));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/upload', async (req, res) => {
+  const { dirPath, fileName, dataBase64 } = req.body || {};
+  if (!dirPath || !fileName || typeof dataBase64 !== 'string') {
+    return res.status(400).json({ error: 'dirPath, fileName, and dataBase64 are required' });
+  }
+  try {
+    const buffer = Buffer.from(dataBase64, 'base64');
+    if (buffer.length > 25 * 1024 * 1024) {
+      return res.status(413).json({ error: 'File exceeds 25 MB upload limit' });
+    }
+    if (sshManager.isConnected) {
+      const result = await sshManager.uploadFile(dirPath, fileName, buffer);
+      return res.json(result);
+    }
+    res.json(simulator.uploadFile(dirPath, fileName, buffer));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/rename', async (req, res) => {
+  const { oldPath, newPath } = req.body || {};
+  if (!oldPath || !newPath) return res.status(400).json({ error: 'oldPath and newPath are required' });
+  try {
+    if (sshManager.isConnected) {
+      const result = await sshManager.renameItem(oldPath, newPath);
+      return res.json(result);
+    }
+    res.json(simulator.renameItem(cleanRemotePath(oldPath), cleanRemotePath(newPath)));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/files/chmod', async (req, res) => {
+  const { targetPath, mode } = req.body || {};
+  if (!targetPath || !mode) return res.status(400).json({ error: 'targetPath and mode are required' });
+  try {
+    if (sshManager.isConnected) {
+      const result = await sshManager.chmodItem(targetPath, mode);
+      return res.json(result);
+    }
+    res.json(simulator.chmodItem(cleanRemotePath(targetPath), mode));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/files/delete', async (req, res) => {
-  const { targetPath } = req.body;
-  if (!targetPath) return res.status(400).json({ error: 'Target path is required' });
+  const { targetPath, targetPaths } = req.body || {};
+  const list = Array.isArray(targetPaths) && targetPaths.length > 0 ? targetPaths : (targetPath ? [targetPath] : []);
+  if (list.length === 0) return res.status(400).json({ error: 'Target path is required' });
   try {
     if (sshManager.isConnected) {
-      const result = await sshManager.deleteItem(targetPath);
-      return res.json(result);
+      for (const p of list) {
+        await sshManager.deleteItem(p);
+      }
+      return res.json({ success: true, count: list.length });
     }
-    simulator.files = simulator.files.filter(f => f.path !== targetPath && !f.path.startsWith(targetPath + '/'));
-    res.json({ success: true, message: `[Simulated] Deleted ${targetPath}` });
+    for (const p of list) {
+      simulator.files = simulator.files.filter(f => f.path !== p && !f.path.startsWith(p + '/'));
+    }
+    res.json({ success: true, message: `[Simulated] Deleted ${list.length} item(s)` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/files/create-folder', async (req, res) => {
-  const { folderPath } = req.body;
+  const { folderPath } = req.body || {};
   if (!folderPath) return res.status(400).json({ error: 'Folder path is required' });
   try {
     if (sshManager.isConnected) {
       const result = await sshManager.createFolder(folderPath);
       return res.json(result);
     }
-    const name = folderPath.split('/').filter(Boolean).pop() || 'new-folder';
+    const clean = cleanRemotePath(folderPath);
+    const name = clean.split('/').filter(Boolean).pop() || 'new-folder';
     simulator.files.push({
       name,
       isDir: true,
       permissions: 'drwxr-xr-x',
+      octalPerms: '0755',
       owner: 'www-data',
-      size: '4.0 KB',
+      sizeBytes: 4096,
+      size: '4096',
       modified: 'Just now',
-      path: folderPath
+      path: clean
     });
-    res.json({ success: true, message: `[Simulated] Created ${folderPath}` });
+    res.json({ success: true, message: `[Simulated] Created ${clean}` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

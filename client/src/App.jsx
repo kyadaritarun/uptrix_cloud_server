@@ -70,6 +70,24 @@ export default function App({ onLogout }) {
   const [terminalInitialCmd, setTerminalInitialCmd] = useState('');
   const [notification, setNotification] = useState('');
   const [theme, setTheme] = useState(() => localStorage.getItem('uptrix_theme') || 'light');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('novaclouds_sidebar_open');
+    if (saved !== null) return saved !== 'false';
+    return typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+  });
+
+  const toggleSidebar = () => {
+    setIsSidebarOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem('novaclouds_sidebar_open', String(next));
+      return next;
+    });
+  };
+
+  const closeSidebar = () => {
+    setIsSidebarOpen(false);
+    localStorage.setItem('novaclouds_sidebar_open', 'false');
+  };
 
   // Synchronize Tailwind 'dark' class on <html>
   useEffect(() => {
@@ -149,10 +167,14 @@ export default function App({ onLogout }) {
         fetch('/api/processes'),
         fetch('/api/services')
       ]);
-      const pData = await pRes.json();
-      const sData = await sRes.json();
-      setProcesses(pData);
-      setServices(sData);
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        if (Array.isArray(pData)) setProcesses(pData);
+      }
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (Array.isArray(sData)) setServices(sData);
+      }
     } catch (e) {
       console.error('Error fetching processes:', e);
     }
@@ -190,8 +212,11 @@ export default function App({ onLogout }) {
   useEffect(() => {
     if (currentTab === 'overview') {
       fetchSecuritySummary();
+      fetchProcessesAndServices();
+    } else if (currentTab === 'processes') {
+      fetchProcessesAndServices();
     }
-  }, [currentTab, vpsStatus?.connected, vpsStatus?.isDemo]);
+  }, [currentTab, vpsStatus?.connected, vpsStatus?.mode]);
 
   // 2. Real-time Telemetry WebSocket
   useEffect(() => {
@@ -337,23 +362,35 @@ export default function App({ onLogout }) {
 
   // 6. Process & Service Actions
   const handleKillProcess = async (pid) => {
-    await fetch('/api/processes/kill', {
+    const res = await fetch('/api/processes/kill', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pid })
     });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      const msg = data.message || `Failed to terminate process ${pid}`;
+      showNotification(msg);
+      throw new Error(msg);
+    }
     await fetchProcessesAndServices();
-    showNotification(`Process ${pid} terminated.`);
+    showNotification(data.message || `Process ${pid} terminated.`);
   };
 
   const handleServiceAction = async (name, action) => {
-    await fetch(`/api/services/${name}/action`, {
+    const res = await fetch(`/api/services/${encodeURIComponent(name)}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action })
     });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      const msg = data.message || `Failed to ${action} service ${name}`;
+      showNotification(msg);
+      throw new Error(msg);
+    }
     await fetchProcessesAndServices();
-    showNotification(`Service ${name} ${action} performed.`);
+    showNotification(data.message || `Service ${name} ${action} performed.`);
   };
 
   // Quick Action execution
@@ -386,6 +423,8 @@ export default function App({ onLogout }) {
       <Sidebar 
         currentTab={currentTab} 
         setTab={setTab} 
+        isOpen={isSidebarOpen}
+        onClose={closeSidebar}
       />
 
       {/* Main Content Area */}
@@ -395,6 +434,8 @@ export default function App({ onLogout }) {
           metrics={metrics}
           theme={theme}
           onToggleTheme={toggleTheme}
+          isSidebarOpen={isSidebarOpen}
+          onToggleSidebar={toggleSidebar}
           onOpen2FA={() => setTwoFactorOpen(true)}
           onOpenConnect={() => setConnectOpen(true)}
           onLogout={onLogout}
@@ -504,6 +545,11 @@ export default function App({ onLogout }) {
               onKillProcess={handleKillProcess}
               onServiceAction={handleServiceAction}
               onRefresh={fetchProcessesAndServices}
+              onOpenTerminalWithCmd={(cmd) => {
+                setTerminalInitialCmd(cmd);
+                setTab('terminal');
+                showNotification(`Opened service logs in Web Terminal: ${cmd}`);
+              }}
             />
           )}
 
@@ -525,7 +571,7 @@ export default function App({ onLogout }) {
 
           {/* TAB 6: FILE MANAGER & CODE EDITOR */}
           {currentTab === 'files' && (
-            <FileManagerView />
+            <FileManagerView key={vpsStatus?.connected ? `live-${vpsStatus?.host || ''}` : 'demo'} />
           )}
 
           {/* TAB 7: NOTES & SAVED COMMENTS */}

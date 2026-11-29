@@ -21,6 +21,24 @@ export function cleanRemotePath(input) {
 
 const b64 = (text) => Buffer.from(String(text), 'utf8').toString('base64');
 
+const PROTECTED_PATHS = new Set([
+  '/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib32', '/lib64',
+  '/lost+found', '/media', '/mnt', '/opt', '/proc', '/root', '/run', '/sbin',
+  '/snap', '/srv', '/sys', '/tmp', '/usr', '/var', '/var/www', '/opt/uptrix-apps'
+]);
+
+function symbolicToOctal(permStr = '') {
+  if (typeof permStr !== 'string' || permStr.length < 10) return '';
+  const triplet = (s) =>
+    (s[0] === 'r' ? 4 : 0) +
+    (s[1] === 'w' ? 2 : 0) +
+    ((s[2] === 'x' || s[2] === 's' || s[2] === 't') ? 1 : 0);
+  const u = triplet(permStr.slice(1, 4));
+  const g = triplet(permStr.slice(4, 7));
+  const o = triplet(permStr.slice(7, 10));
+  return `0${u}${g}${o}`;
+}
+
 class SSHManager {
   constructor() {
     this.conn = null;
@@ -603,67 +621,197 @@ class SSHManager {
   async getProcesses() {
     if (!this.isConnected || !this.conn) return [];
     try {
-      const res = await this.executeCommand('ps -eo pid,user,%cpu,%mem,comm,args --sort=-%cpu | head -n 40');
-      const lines = res.stdout.trim().split('\n');
-      if (lines.length <= 1) return [];
+      const res = await this.executeCommand(
+        'ps -eo pid=,user:32=,%cpu=,%mem=,rss=,stat=,etime=,args= --sort=-%cpu | head -n 55',
+        { timeoutMs: 12000 }
+      );
+      if (res.code !== 0 && !res.stdout?.trim()) return [];
+      const lines = res.stdout.trim().split('\n').filter(Boolean);
 
-      return lines.slice(1).map(line => {
+      return lines.map((line) => {
         const parts = line.trim().split(/\s+/);
-        return {
-          pid: parts[0],
-          user: parts[1],
-          cpu: parseFloat(parts[2]),
-          mem: parseFloat(parts[3]),
-          command: parts[4],
-          args: parts.slice(5).join(' ')
-        };
-      }).filter(p => {
+        if (parts.length < 8) return null;
+        const pid = parts[0];
+        const user = parts[1];
+        const cpu = Number.isFinite(parseFloat(parts[2])) ? parseFloat(parts[2]) : 0;
+        const mem = Number.isFinite(parseFloat(parts[3])) ? parseFloat(parts[3]) : 0;
+        const rssKb = parseInt(parts[4], 10) || 0;
+        const stat = parts[5] || '';
+        const etime = parts[6] || '';
+        const args = parts.slice(7).join(' ');
+
+        const firstToken = args.split(/\s+/)[0] || '';
+        const cleanBin = firstToken.replace(/^\[|\]$/g, '').replace(/:$/, '');
+        const command = cleanBin.split('/').pop() || cleanBin || 'unknown';
+
+        return { pid, user, cpu, mem, rssKb, stat, etime, command, args };
+      }).filter((p) => {
+        if (!p || !/^\d+$/.test(p.pid)) return false;
         // Exclude ephemeral internal monitoring probes so dashboard reflects real applications
         if (p.command === 'ps' && (p.args.includes('--sort=-%cpu') || p.args.includes('-eo'))) return false;
         if (p.command === 'head' && p.args.includes('-n')) return false;
         if (p.args.includes('sudo -S') || p.args.includes('base64 -d')) return false;
         return true;
-      }).slice(0, 30);
+      }).slice(0, 40);
     } catch (e) {
       return [];
     }
   }
 
   async killProcess(pid) {
-    if (!this.isConnected || !this.conn) throw new Error('Not connected');
-    return this.executeCommand(`kill -9 ${parseInt(pid, 10)}`);
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const numPid = parseInt(pid, 10);
+    if (!Number.isInteger(numPid) || numPid <= 1) {
+      throw new Error('Cannot terminate PID 1 (init/systemd) or invalid PID');
+    }
+
+    const res = await this.executeSudoScript(`
+      if ! kill -0 ${numPid} 2>/dev/null; then
+        echo "Process PID ${numPid} is no longer running" >&2
+        exit 1
+      fi
+      kill -9 ${numPid} 2>&1
+    `, { timeoutMs: 10000 });
+
+    if (res.code !== 0) {
+      const msg = (res.stderr || res.stdout || `Failed to terminate PID ${numPid}`).trim();
+      throw new Error(msg);
+    }
+    return { success: true, message: `Terminated PID ${numPid}` };
   }
 
   async getServices() {
     if (!this.isConnected || !this.conn) return [];
-    const servicesToCheck = ['nginx', 'docker', 'sshd', 'ufw', 'pm2', 'mysql', 'postgresql', 'cron', 'caddy'];
-    const results = [];
+    const stackOrder = [
+      'nginx', 'caddy', 'apache2', 'haproxy',
+      'docker', 'containerd',
+      'ssh', 'sshd', 'ufw', 'fail2ban',
+      'postgresql', 'mysql', 'mariadb', 'mongod', 'mongodb', 'redis-server', 'redis',
+      'pm2', 'supervisor', 'gunicorn', 'cron', 'certbot'
+    ];
+    const isStackService = (name) => {
+      const low = name.toLowerCase();
+      return stackOrder.some((prefix) =>
+        low === prefix || low.startsWith(`${prefix}@`) || low.startsWith(`${prefix}-`) || low.startsWith(`snap.${prefix}`)
+      );
+    };
 
-    for (const s of servicesToCheck) {
-      try {
-        const res = await this.executeCommand(`systemctl is-active ${s}`);
-        const status = res.stdout.trim() === 'active' ? 'active' : (res.stdout.trim() === 'inactive' ? 'inactive' : 'unknown');
-        results.push({ name: s, status });
-      } catch (e) {
-        results.push({ name: s, status: 'not-installed' });
+    try {
+      const script = `
+        systemctl list-units --type=service --all --no-pager --no-legend --plain 2>/dev/null | awk '
+          NF >= 4 {
+            unit = $1
+            load = $2
+            active = $3
+            sub = $4
+            desc = ""
+            for (i = 5; i <= NF; i++) desc = desc (i > 5 ? " " : "") $i
+            if (load != "not-found") {
+              gsub(/\\t/, " ", desc)
+              printf "UNIT\\t%s\\t%s\\t%s\\t%s\\t%s\\n", unit, load, active, sub, desc
+            }
+          }
+        '
+        systemctl list-unit-files --type=service --no-pager --no-legend 2>/dev/null | awk '
+          NF >= 2 {
+            printf "FILE\\t%s\\t%s\\n", $1, $2
+          }
+        '
+      `;
+      const res = await this.executeScript(script, { timeoutMs: 15000 });
+      if (res.code !== 0 && !res.stdout?.trim()) return [];
+
+      const byName = new Map();
+      const unitEnabledMap = new Map();
+      const lines = res.stdout.trim().split('\n').filter(Boolean);
+
+      for (const line of lines) {
+        const cols = line.split('\t');
+        if (cols[0] === 'FILE' && cols[1]) {
+          const name = cols[1].replace(/\.service$/, '');
+          unitEnabledMap.set(name, cols[2] || 'static');
+          continue;
+        }
+        if (cols[0] === 'UNIT' && cols[1]) {
+          const name = cols[1].replace(/\.service$/, '');
+          if (!name || name.startsWith('systemd-') || name.startsWith('user@') || name.startsWith('getty@') || name.startsWith('serial-getty@')) {
+            if (!isStackService(name)) continue;
+          }
+          const active = cols[3] || 'inactive';
+          const subState = cols[4] || '';
+          const description = cols[5] || '';
+          byName.set(name, {
+            name,
+            status: active === 'active' ? 'active' : (active === 'failed' ? 'failed' : 'inactive'),
+            subState,
+            description,
+            enabled: unitEnabledMap.get(name) || 'loaded',
+            category: isStackService(name) ? 'stack' : 'system'
+          });
+        }
       }
+
+      // Include installed-but-unloaded stack services (e.g. disabled mysql/redis) from list-unit-files
+      for (const [name, state] of unitEnabledMap.entries()) {
+        if (byName.has(name)) {
+          byName.get(name).enabled = state;
+          continue;
+        }
+        if (state === 'masked' || !isStackService(name) || name.endsWith('@')) continue;
+        byName.set(name, {
+          name,
+          status: 'inactive',
+          subState: 'dead',
+          description: 'Installed systemd unit',
+          enabled: state,
+          category: 'stack'
+        });
+      }
+
+      return Array.from(byName.values()).sort((a, b) => {
+        if (a.category !== b.category) return a.category === 'stack' ? -1 : 1;
+        if (a.status !== b.status) {
+          if (a.status === 'failed') return -1;
+          if (b.status === 'failed') return 1;
+          if (a.status === 'active') return -1;
+          if (b.status === 'active') return 1;
+        }
+        return a.name.localeCompare(b.name);
+      });
+    } catch (e) {
+      return [];
     }
-    return results;
   }
 
   async controlService(name, action) {
-    if (!this.isConnected || !this.conn) throw new Error('Not connected');
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
     const validActions = ['start', 'stop', 'restart', 'reload'];
-    if (!validActions.includes(action)) throw new Error('Invalid service action');
-    if (!/^[A-Za-z0-9@._-]{1,64}$/.test(String(name))) throw new Error('Invalid service name');
-    return this.executeSudoScript(`systemctl ${action} ${shQuote(name)}`);
+    if (!validActions.includes(action)) throw new Error(`Invalid service action: ${action}`);
+    const cleanName = String(name || '').replace(/\.service$/, '');
+    if (!/^[A-Za-z0-9@._-]{1,80}$/.test(cleanName)) throw new Error('Invalid service name');
+
+    const res = await this.executeSudoScript(
+      `systemctl ${action} ${shQuote(`${cleanName}.service`)} 2>&1`,
+      { timeoutMs: 25000 }
+    );
+    if (res.code !== 0) {
+      const msg = (res.stderr || res.stdout || `systemctl ${action} ${cleanName} failed`).trim();
+      throw new Error(msg);
+    }
+    return { success: true, message: `Service ${cleanName} ${action} completed` };
   }
 
   async listFiles(dirPath = '/var/www') {
     if (!this.isConnected || !this.conn) return [];
     const safePath = cleanRemotePath(dirPath);
-    const res = await this.executeCommand(`ls -la --time-style=long-iso ${shQuote(safePath)}`);
-    
+    const res = await this.executeSudoScript(
+      `ls -la --time-style=long-iso ${shQuote(safePath)} 2>&1`,
+      { timeoutMs: 12000 }
+    );
+    if (res.code !== 0) {
+      throw new Error((res.stderr || res.stdout || `Cannot open ${safePath}`).trim());
+    }
+
     const lines = res.stdout.trim().split('\n');
     const items = [];
 
@@ -671,15 +819,23 @@ class SSHManager {
       if (line.startsWith('total') || !line.trim()) continue;
       const parts = line.split(/\s+/);
       if (parts.length >= 8) {
-        const isDir = parts[0].startsWith('d');
-        const name = parts.slice(7).join(' ');
+        const permissions = parts[0];
+        const isDir = permissions.startsWith('d');
+        const isSymlink = permissions.startsWith('l');
+        const rawName = parts.slice(7).join(' ');
+        const name = isSymlink ? rawName.split(' -> ')[0] : rawName;
         if (name === '.' || name === '..') continue;
+        const sizeBytes = parseInt(parts[4], 10) || 0;
         items.push({
           name,
           isDir,
-          permissions: parts[0],
+          isSymlink,
+          permissions,
+          octalPerms: symbolicToOctal(permissions),
           owner: parts[2],
-          size: parts[4],
+          group: parts[3],
+          sizeBytes,
+          size: String(sizeBytes),
           modified: `${parts[5]} ${parts[6]}`,
           path: `${safePath}/${name}`.replace(/\/+/g, '/')
         });
@@ -689,10 +845,37 @@ class SSHManager {
   }
 
   async readFile(filePath) {
-    if (!this.isConnected || !this.conn) throw new Error('Not connected');
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
     const safePath = cleanRemotePath(filePath);
-    const res = await this.executeCommand(`cat ${shQuote(safePath)}`);
-    if (res.code !== 0) throw new Error(res.stderr.trim() || `Cannot read ${safePath}`);
+    const metaScript = `
+      if [ ! -e ${shQuote(safePath)} ]; then
+        echo "ERR:File not found: ${safePath}" >&2
+        exit 1
+      fi
+      if [ -d ${shQuote(safePath)} ]; then
+        echo "ERR:Target is a directory, not a file" >&2
+        exit 1
+      fi
+      size=$(stat -c%s ${shQuote(safePath)} 2>/dev/null || wc -c < ${shQuote(safePath)})
+      if [ "$size" -gt 2097152 ]; then
+        echo "ERR:File is too large for browser editing ($((size / 1024)) KB). Download it or inspect via terminal." >&2
+        exit 1
+      fi
+      if command -v file >/dev/null 2>&1; then
+        enc=$(file -b --mime-encoding ${shQuote(safePath)} 2>/dev/null || true)
+        if [ "$enc" = "binary" ] && [ "$size" -gt 0 ]; then
+          echo "ERR:Binary file detected ($enc). Download the file instead of editing as text." >&2
+          exit 1
+        fi
+      fi
+    `;
+    const check = await this.executeSudoScript(metaScript, { timeoutMs: 8000 });
+    if (check.code !== 0) {
+      throw new Error((check.stderr || check.stdout || `Cannot read ${safePath}`).replace(/^ERR:/, '').trim());
+    }
+
+    const res = await this.executeSudoScript(`cat ${shQuote(safePath)}`, { timeoutMs: 12000 });
+    if (res.code !== 0) throw new Error((res.stderr || `Cannot read ${safePath}`).trim());
     return res.stdout;
   }
 
@@ -723,13 +906,175 @@ class SSHManager {
     });
   }
 
+  async _writeBufferAtomic(buffer, targetPath) {
+    const safePath = cleanRemotePath(targetPath);
+    const parentDir = safePath.split('/').slice(0, -1).join('/') || '/';
+    const tmpPath = `/tmp/.nc_upload_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const user = String(this.config?.username || '');
+    const safeUser = /^[a-z_][a-z0-9_-]{0,31}$/i.test(user) ? user : '';
+
+    await this.uploadBuffer(buffer, tmpPath);
+    const script = `
+      set -e
+      if [ -e ${shQuote(safePath)} ]; then
+        cat ${shQuote(tmpPath)} > ${shQuote(safePath)}
+      else
+        mkdir -p ${shQuote(parentDir)}
+        cat ${shQuote(tmpPath)} > ${shQuote(safePath)}
+        ${safeUser ? `chown ${safeUser}:${safeUser} ${shQuote(safePath)} 2>/dev/null || true` : ''}
+      fi
+      rm -f ${shQuote(tmpPath)}
+    `;
+    const res = await this.executeSudoScript(script, { timeoutMs: 15000 });
+    if (res.code !== 0) {
+      await this.executeCommand(`rm -f ${shQuote(tmpPath)}`).catch(() => {});
+      throw new Error((res.stderr || res.stdout || `Cannot write ${safePath}`).trim());
+    }
+    return { success: true, filePath: safePath };
+  }
+
   async writeFile(filePath, content) {
-    if (!this.isConnected || !this.conn) throw new Error('Not connected');
-    const safePath = cleanRemotePath(filePath);
-    const encoded = Buffer.from(String(content ?? '')).toString('base64');
-    const res = await this.executeCommand(`echo ${encoded} | base64 -d > ${shQuote(safePath)}`);
-    if (res.code !== 0) throw new Error(res.stderr.trim() || `Cannot write ${safePath}`);
-    return res;
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    return this._writeBufferAtomic(Buffer.from(String(content ?? ''), 'utf8'), filePath);
+  }
+
+  async uploadFile(dirPath, fileName, buffer) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const safeName = String(fileName || '').replace(/[\\/\0\r\n]/g, '').trim();
+    if (!safeName || safeName === '.' || safeName === '..') {
+      throw new Error('Invalid file name');
+    }
+    const safeDir = cleanRemotePath(dirPath);
+    const targetPath = `${safeDir}/${safeName}`.replace(/\/+/g, '/');
+    return this._writeBufferAtomic(buffer, targetPath);
+  }
+
+  async renameItem(oldPath, newPath) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const safeOld = cleanRemotePath(oldPath);
+    const safeNew = cleanRemotePath(newPath);
+    if (PROTECTED_PATHS.has(safeOld) || PROTECTED_PATHS.has(safeNew)) {
+      throw new Error('Safety protection: Cannot rename or overwrite protected system path');
+    }
+    const res = await this.executeSudoScript(
+      `if [ -e ${shQuote(safeNew)} ]; then echo "Target already exists" >&2; exit 1; fi; mv -- ${shQuote(safeOld)} ${shQuote(safeNew)} 2>&1`,
+      { timeoutMs: 10000 }
+    );
+    if (res.code !== 0) {
+      throw new Error((res.stderr || res.stdout || 'Failed to rename item').trim());
+    }
+    return { success: true, oldPath: safeOld, newPath: safeNew };
+  }
+
+  async chmodItem(targetPath, mode) {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const safePath = cleanRemotePath(targetPath);
+    const cleanMode = String(mode || '').trim();
+    if (!/^[0-7]{3,4}$/.test(cleanMode)) {
+      throw new Error('Invalid octal permission mode (expected e.g. 600, 644, 755)');
+    }
+    const res = await this.executeSudoScript(`chmod ${cleanMode} ${shQuote(safePath)} 2>&1`, { timeoutMs: 10000 });
+    if (res.code !== 0) {
+      throw new Error((res.stderr || res.stdout || 'Failed to update permissions').trim());
+    }
+    return { success: true, path: safePath, mode: cleanMode };
+  }
+
+  async getStorageOverview(targetPath = '/opt/uptrix-apps') {
+    if (!this.isConnected || !this.conn) return null;
+    const safePath = cleanRemotePath(targetPath);
+    const script = `
+      df -B1 -P / 2>/dev/null | awk 'NR==2 {printf "ROOT\\t%s\\t%s\\t%s\\t%s\\t%s\\n", $1, $2, $3, $4, $5}'
+      df -Pi / 2>/dev/null | awk 'NR==2 {printf "INODE\\t%s\\t%s\\t%s\\t%s\\n", $2, $3, $4, $5}'
+      df -B1 -P -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null | awk 'NR>1 {printf "MOUNT\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n", $6, $1, $2, $3, $4, $5}'
+      if [ -d /opt/uptrix-apps ]; then
+        du -sb /opt/uptrix-apps 2>/dev/null | awk '{printf "APPS\\t%s\\n", $1}'
+      elif [ -d /var/www ]; then
+        du -sb /var/www 2>/dev/null | awk '{printf "APPS\\t%s\\n", $1}'
+      fi
+      du -sb /var/log 2>/dev/null | awk '{printf "LOGS\\t%s\\n", $1}'
+      if [ -d ${shQuote(safePath)} ]; then
+        du -sb ${shQuote(safePath)} 2>/dev/null | awk '{printf "CURR\\t%s\\n", $1}'
+      fi
+    `;
+    const res = await this.executeSudoScript(script, { timeoutMs: 12000 });
+    const mounts = [];
+    let primaryDisk = null;
+    let inodes = { total: 0, used: 0, free: 0, pct: 0 };
+    let appStorageBytes = 0;
+    let logsBytes = 0;
+    let currentDirBytes = 0;
+
+    for (const line of (res.stdout || '').split('\n')) {
+      const cols = line.split('\t');
+      if (cols[0] === 'ROOT') {
+        primaryDisk = {
+          mount: '/',
+          filesystem: cols[1] || 'NVMe SSD',
+          totalBytes: parseInt(cols[2], 10) || 0,
+          usedBytes: parseInt(cols[3], 10) || 0,
+          availBytes: parseInt(cols[4], 10) || 0,
+          usePct: parseInt(String(cols[5] || '0').replace('%', ''), 10) || 0
+        };
+      } else if (cols[0] === 'INODE') {
+        inodes = {
+          total: parseInt(cols[1], 10) || 0,
+          used: parseInt(cols[2], 10) || 0,
+          free: parseInt(cols[3], 10) || 0,
+          pct: parseInt(String(cols[4] || '0').replace('%', ''), 10) || 0
+        };
+      } else if (cols[0] === 'MOUNT') {
+        const totalBytes = parseInt(cols[3], 10) || 0;
+        if (totalBytes > 0) {
+          mounts.push({
+            mount: cols[1],
+            filesystem: cols[2],
+            totalBytes,
+            usedBytes: parseInt(cols[4], 10) || 0,
+            availBytes: parseInt(cols[5], 10) || 0,
+            usePct: parseInt(String(cols[6] || '0').replace('%', ''), 10) || 0
+          });
+        }
+      } else if (cols[0] === 'APPS') {
+        appStorageBytes = parseInt(cols[1], 10) || 0;
+      } else if (cols[0] === 'LOGS') {
+        logsBytes = parseInt(cols[1], 10) || 0;
+      } else if (cols[0] === 'CURR') {
+        currentDirBytes = parseInt(cols[1], 10) || 0;
+      }
+    }
+
+    return { primaryDisk, mounts, inodes, appStorageBytes, logsBytes, currentDirBytes };
+  }
+
+  async analyzeFolderSizes(dirPath) {
+    if (!this.isConnected || !this.conn) return {};
+    const safePath = cleanRemotePath(dirPath);
+    const script = `du -sb --max-depth=1 ${shQuote(safePath)} 2>/dev/null || du -sk ${shQuote(safePath)}/* ${shQuote(safePath)}/.[!.]* 2>/dev/null | awk '{printf "%s\\t%s\\n", $1*1024, $2}'`;
+    const res = await this.executeSudoScript(script, { timeoutMs: 25000 });
+    const sizes = {};
+    for (const line of (res.stdout || '').split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(.+)$/);
+      if (m) {
+        sizes[m[2]] = parseInt(m[1], 10) || 0;
+      }
+    }
+    return sizes;
+  }
+
+  async cleanSystemLogs() {
+    if (!this.isConnected || !this.conn) throw new Error('VPS is not connected');
+    const script = `
+      if command -v journalctl >/dev/null 2>&1; then
+        journalctl --vacuum-time=3d 2>&1 || true
+      fi
+      find /var/log -type f \\( -name "*.gz" -o -name "*.[0-9]" \\) -delete 2>/dev/null || true
+    `;
+    const res = await this.executeSudoScript(script, { timeoutMs: 20000 });
+    if (res.code !== 0) {
+      throw new Error((res.stderr || res.stdout || 'Failed to clean system logs').trim());
+    }
+    return { success: true, message: 'Cleaned rotated & older journal logs (> 3 days)' };
   }
 
   async deleteItem(targetPath) {
@@ -737,12 +1082,7 @@ class SSHManager {
     const safePath = cleanRemotePath(targetPath);
 
     // Prevent destructive root or critical OS directory deletion
-    const forbidden = [
-      '/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib32', '/lib64',
-      '/lost+found', '/media', '/mnt', '/opt', '/proc', '/root', '/run', '/sbin',
-      '/snap', '/srv', '/sys', '/tmp', '/usr', '/var', '/var/www', '/opt/uptrix-apps'
-    ];
-    if (forbidden.includes(safePath)) {
+    if (PROTECTED_PATHS.has(safePath)) {
       throw new Error(`Safety protection: Cannot delete protected system path "${safePath}"`);
     }
 

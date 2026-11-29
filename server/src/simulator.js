@@ -44,33 +44,50 @@ class VPSSimulator {
     ];
 
     this.processes = [
-      { pid: '1', user: 'root', cpu: 0.1, mem: 0.3, command: 'systemd', args: '/sbin/init splash' },
-      { pid: '412', user: 'root', cpu: 1.4, mem: 2.1, command: 'dockerd', args: '/usr/bin/dockerd -H fd://' },
-      { pid: '891', user: 'www-data', cpu: 2.8, mem: 3.5, command: 'nginx', args: 'nginx: worker process' },
-      { pid: '1240', user: 'node', cpu: 4.2, mem: 8.4, command: 'node', args: '/var/www/uptrix-api/dist/server.js' },
-      { pid: '1580', user: 'postgres', cpu: 1.1, mem: 6.2, command: 'postgres', args: 'postgres: checkpointer' },
-      { pid: '2041', user: 'root', cpu: 0.2, mem: 1.0, command: 'sshd', args: 'sshd: /usr/sbin/sshd -D' },
-      { pid: '3109', user: 'redis', cpu: 0.5, mem: 1.8, command: 'redis-server', args: '/etc/redis/redis.conf' }
+      { pid: '1', user: 'root', cpu: 0.1, mem: 0.3, rssKb: 12800, stat: 'Ss', etime: '42-23:18:10', command: 'systemd', args: '/sbin/init splash' },
+      { pid: '412', user: 'root', cpu: 1.4, mem: 2.1, rssKb: 344064, stat: 'Ssl', etime: '42-23:17:42', command: 'dockerd', args: '/usr/bin/dockerd -H fd://' },
+      { pid: '891', user: 'www-data', cpu: 2.8, mem: 3.5, rssKb: 573440, stat: 'S', etime: '14-06:12:04', command: 'nginx', args: 'nginx: worker process' },
+      { pid: '1240', user: 'node', cpu: 4.2, mem: 8.4, rssKb: 1376256, stat: 'Ssl', etime: '03-11:45:19', command: 'node', args: '/var/www/novaclouds-api/dist/server.js' },
+      { pid: '1580', user: 'postgres', cpu: 1.1, mem: 6.2, rssKb: 1015808, stat: 'Ss', etime: '42-23:17:30', command: 'postgres', args: 'postgres: checkpointer' },
+      { pid: '2041', user: 'root', cpu: 0.2, mem: 1.0, rssKb: 163840, stat: 'Ss', etime: '42-23:17:55', command: 'sshd', args: 'sshd: /usr/sbin/sshd -D' },
+      { pid: '3109', user: 'redis', cpu: 0.5, mem: 1.8, rssKb: 294912, stat: 'Ssl', etime: '18-04:22:11', command: 'redis-server', args: '/etc/redis/redis.conf' }
     ];
 
     this.services = [
-      { name: 'nginx', status: 'active' },
-      { name: 'docker', status: 'active' },
-      { name: 'sshd', status: 'active' },
-      { name: 'ufw', status: 'active' },
-      { name: 'pm2', status: 'active' },
-      { name: 'mysql', status: 'inactive' },
-      { name: 'postgresql', status: 'active' },
-      { name: 'cron', status: 'active' }
+      { name: 'nginx', status: 'active', subState: 'running', enabled: 'enabled', description: 'Edge reverse proxy & SSL termination server', category: 'stack' },
+      { name: 'docker', status: 'active', subState: 'running', enabled: 'enabled', description: 'Docker Application Container Engine', category: 'stack' },
+      { name: 'sshd', status: 'active', subState: 'running', enabled: 'enabled', description: 'OpenBSD Secure Shell server', category: 'stack' },
+      { name: 'ufw', status: 'active', subState: 'exited', enabled: 'enabled', description: 'Uncomplicated firewall', category: 'stack' },
+      { name: 'pm2', status: 'active', subState: 'running', enabled: 'enabled', description: 'PM2 Node.js process manager daemon', category: 'stack' },
+      { name: 'mysql', status: 'inactive', subState: 'dead', enabled: 'disabled', description: 'MySQL Community Database Server', category: 'stack' },
+      { name: 'postgresql', status: 'active', subState: 'running', enabled: 'enabled', description: 'PostgreSQL relational database server', category: 'stack' },
+      { name: 'cron', status: 'active', subState: 'running', enabled: 'enabled', description: 'Regular background program processing daemon', category: 'stack' }
     ];
 
+    this.simLogsBytes = 1932735283; // ~1.8 GB
     this.files = [
-      { name: 'app.js', isDir: false, permissions: '-rw-r--r--', owner: 'www-data', size: '4.2 KB', modified: '2026-10-01 14:20', path: '/var/www/app.js' },
-      { name: 'package.json', isDir: false, permissions: '-rw-r--r--', owner: 'www-data', size: '1.1 KB', modified: '2026-10-01 14:15', path: '/var/www/package.json' },
-      { name: 'docker-compose.yml', isDir: false, permissions: '-rw-r--r--', owner: 'root', size: '890 B', modified: '2026-09-28 09:30', path: '/var/www/docker-compose.yml' },
-      { name: 'nginx.conf', isDir: false, permissions: '-rw-r--r--', owner: 'root', size: '2.4 KB', modified: '2026-09-29 11:10', path: '/var/www/nginx.conf' },
-      { name: 'logs', isDir: true, permissions: 'drwxr-xr-x', owner: 'www-data', size: '4.0 KB', modified: '2026-10-02 18:00', path: '/var/www/logs' },
-      { name: '.env', isDir: false, permissions: '-rw-------', owner: 'root', size: '320 B', modified: '2026-09-30 08:45', path: '/var/www/.env' }
+      // /opt/uptrix-apps
+      { name: 'api-production', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 842000000, modified: '2026-11-29 14:20', path: '/opt/uptrix-apps/api-production' },
+      { name: 'web-dashboard', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 512000000, modified: '2026-11-28 09:15', path: '/opt/uptrix-apps/web-dashboard' },
+      { name: 'ecosystem.config.js', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'root', sizeBytes: 1240, size: '1240', modified: '2026-11-25 18:10', path: '/opt/uptrix-apps/ecosystem.config.js', content: 'module.exports = {\n  apps: [\n    {\n      name: "api-production",\n      script: "./api-production/server.js",\n      instances: "max",\n      exec_mode: "cluster",\n      env: { NODE_ENV: "production", PORT: 3000 }\n    }\n  ]\n};\n' },
+      // /opt/uptrix-apps/api-production
+      { name: 'src', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 128000, modified: '2026-11-29 12:10', path: '/opt/uptrix-apps/api-production/src' },
+      { name: 'dist', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 1887436, modified: '2026-11-29 12:12', path: '/opt/uptrix-apps/api-production/dist' },
+      { name: '.env', isDir: false, permissions: '-rw-------', octalPerms: '0600', owner: 'root', sizeBytes: 412, size: '412', modified: '2026-11-29 14:18', path: '/opt/uptrix-apps/api-production/.env', content: 'NODE_ENV=production\nPORT=3000\nHOST=0.0.0.0\nDATABASE_URL=postgres://app:s3cr3t@127.0.0.1:5432/novaclouds\nREDIS_URL=redis://127.0.0.1:6379\nJWT_SECRET=novaclouds_super_secret_key_change_me\nCORS_ORIGIN=https://app.novaclouds.io\nLOG_LEVEL=info\n' },
+      { name: 'server.js', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'www-data', sizeBytes: 14950, size: '14950', modified: '2026-11-28 21:05', path: '/opt/uptrix-apps/api-production/server.js', content: 'import express from "express";\nconst app = express();\napp.get("/health", (_, res) => res.json({ ok: true }));\napp.listen(process.env.PORT || 3000);\n' },
+      { name: 'package.json', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'www-data', sizeBytes: 2150, size: '2150', modified: '2026-11-26 11:30', path: '/opt/uptrix-apps/api-production/package.json', content: '{\n  "name": "api-production",\n  "version": "2.4.0",\n  "type": "module",\n  "scripts": {\n    "start": "node server.js"\n  }\n}\n' },
+      { name: 'nginx.conf', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'root', sizeBytes: 1433, size: '1433', modified: '2026-11-24 10:00', path: '/opt/uptrix-apps/api-production/nginx.conf', content: 'server {\n  listen 80;\n  server_name api.novaclouds.io;\n  location / {\n    proxy_pass http://127.0.0.1:3000;\n  }\n}\n' },
+      // /var/www
+      { name: 'app.js', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'www-data', sizeBytes: 4300, size: '4300', modified: '2026-11-20 14:20', path: '/var/www/app.js', content: 'console.log("NovaClouds web root entrypoint");\n' },
+      { name: 'package.json', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'www-data', sizeBytes: 1126, size: '1126', modified: '2026-11-20 14:15', path: '/var/www/package.json', content: '{\n  "name": "web-root",\n  "version": "1.0.0"\n}\n' },
+      { name: 'docker-compose.yml', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'root', sizeBytes: 890, size: '890', modified: '2026-11-18 09:30', path: '/var/www/docker-compose.yml', content: 'services:\n  web:\n    image: nginx:alpine\n    ports:\n      - "80:80"\n' },
+      { name: 'logs', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 64200000, modified: '2026-11-29 18:00', path: '/var/www/logs' },
+      { name: '.env', isDir: false, permissions: '-rw-------', octalPerms: '0600', owner: 'root', sizeBytes: 320, size: '320', modified: '2026-11-21 08:45', path: '/var/www/.env', content: 'APP_ENV=production\nAPP_KEY=secret_demo_token\n' },
+      // /etc/nginx/sites-available
+      { name: 'novaclouds.conf', isDir: false, permissions: '-rw-r--r--', octalPerms: '0644', owner: 'root', sizeBytes: 1620, size: '1620', modified: '2026-11-25 11:00', path: '/etc/nginx/sites-available/novaclouds.conf', content: 'server {\n  listen 443 ssl;\n  server_name novaclouds.io;\n}\n' },
+      // /var/log
+      { name: 'nginx', isDir: true, permissions: 'drwxr-xr-x', octalPerms: '0755', owner: 'www-data', sizeBytes: 4096, size: '4096', dirSizeBytes: 420000000, modified: '2026-11-29 20:00', path: '/var/log/nginx' },
+      { name: 'syslog', isDir: false, permissions: '-rw-r-----', octalPerms: '0640', owner: 'syslog', sizeBytes: 1842000, size: '1842000', modified: '2026-11-29 21:30', path: '/var/log/syslog', content: 'Nov 29 21:28:11 novaclouds systemd[1]: Started nginx.service.\nNov 29 21:29:44 novaclouds sshd[2041]: Accepted publickey for deployer.\n' }
     ];
 
     this.firewall = {
@@ -530,6 +547,156 @@ class VPSSimulator {
       domain: cleanDomain,
       message: `Domain configuration for "${cleanDomain}" deleted successfully.`
     };
+  }
+
+  _octalToSymbolic(mode, isDir = false) {
+    const clean = String(mode).padStart(3, '0').slice(-3);
+    const map = { '0': '---', '1': '--x', '2': '-w-', '3': '-wx', '4': 'r--', '5': 'r-x', '6': 'rw-', '7': 'rwx' };
+    return `${isDir ? 'd' : '-'}${map[clean[0]] || 'r--'}${map[clean[1]] || 'r--'}${map[clean[2]] || 'r--'}`;
+  }
+
+  listFiles(dirPath = '/opt/uptrix-apps') {
+    const cleanDir = String(dirPath || '/opt/uptrix-apps').replace(/\/+$/, '') || '/';
+    return this.files.filter((f) => {
+      const parent = f.path.split('/').slice(0, -1).join('/') || '/';
+      return parent === cleanDir;
+    });
+  }
+
+  readFile(filePath) {
+    const found = this.files.find((f) => f.path === filePath && !f.isDir);
+    if (!found) {
+      return `// File ${filePath}\nconsole.log("Simulated file preview");\n`;
+    }
+    return found.content ?? '';
+  }
+
+  writeFile(filePath, content = '') {
+    const found = this.files.find((f) => f.path === filePath);
+    const bytes = Buffer.byteLength(String(content), 'utf8');
+    if (found) {
+      found.content = String(content);
+      found.sizeBytes = bytes;
+      found.size = String(bytes);
+      found.modified = 'Just now';
+    } else {
+      const name = filePath.split('/').filter(Boolean).pop() || 'file.txt';
+      this.files.push({
+        name,
+        isDir: false,
+        permissions: name.startsWith('.env') ? '-rw-------' : '-rw-r--r--',
+        octalPerms: name.startsWith('.env') ? '0600' : '0644',
+        owner: 'root',
+        sizeBytes: bytes,
+        size: String(bytes),
+        modified: 'Just now',
+        path: filePath,
+        content: String(content)
+      });
+    }
+    return { success: true, filePath };
+  }
+
+  uploadFile(dirPath, fileName, buffer) {
+    const cleanDir = String(dirPath || '/opt/uptrix-apps').replace(/\/+$/, '') || '/';
+    const safeName = String(fileName || 'uploaded.txt').replace(/[\\/\0\r\n]/g, '').trim();
+    const targetPath = `${cleanDir}/${safeName}`.replace(/\/+/g, '/');
+    const content = buffer ? buffer.toString('utf8') : '';
+    const sizeBytes = buffer ? buffer.length : 0;
+    const existing = this.files.find((f) => f.path === targetPath);
+    if (existing) {
+      existing.sizeBytes = sizeBytes;
+      existing.size = String(sizeBytes);
+      existing.modified = 'Just now';
+      existing.content = content;
+    } else {
+      this.files.push({
+        name: safeName,
+        isDir: false,
+        permissions: '-rw-r--r--',
+        octalPerms: '0644',
+        owner: 'www-data',
+        sizeBytes,
+        size: String(sizeBytes),
+        modified: 'Just now',
+        path: targetPath,
+        content
+      });
+    }
+    return { success: true, filePath: targetPath };
+  }
+
+  renameItem(oldPath, newPath) {
+    const item = this.files.find((f) => f.path === oldPath);
+    if (!item) throw new Error(`Item not found: ${oldPath}`);
+    if (this.files.some((f) => f.path === newPath)) throw new Error('Target already exists');
+    const newName = newPath.split('/').filter(Boolean).pop() || item.name;
+    item.path = newPath;
+    item.name = newName;
+    if (item.isDir) {
+      for (const child of this.files) {
+        if (child.path.startsWith(oldPath + '/')) {
+          child.path = newPath + child.path.slice(oldPath.length);
+        }
+      }
+    }
+    return { success: true, oldPath, newPath };
+  }
+
+  chmodItem(targetPath, mode) {
+    const item = this.files.find((f) => f.path === targetPath);
+    if (!item) throw new Error(`Item not found: ${targetPath}`);
+    const cleanMode = String(mode).padStart(4, '0');
+    item.octalPerms = cleanMode;
+    item.permissions = this._octalToSymbolic(cleanMode, item.isDir);
+    return { success: true, path: targetPath, mode: cleanMode };
+  }
+
+  getStorageOverview(dirPath = '/opt/uptrix-apps') {
+    const totalBytes = 100 * 1024 * 1024 * 1024;
+    const usedBytes = Math.round(38.4 * 1024 * 1024 * 1024);
+    const appStorageBytes = this.files
+      .filter((f) => f.path.startsWith('/opt/uptrix-apps'))
+      .reduce((sum, f) => sum + (f.dirSizeBytes || f.sizeBytes || 0), 0);
+
+    return {
+      primaryDisk: {
+        mount: '/',
+        filesystem: '/dev/vda1 (NVMe SSD)',
+        totalBytes,
+        usedBytes,
+        availBytes: totalBytes - usedBytes,
+        usePct: 38
+      },
+      mounts: [
+        {
+          mount: '/',
+          filesystem: '/dev/vda1',
+          totalBytes,
+          usedBytes,
+          availBytes: totalBytes - usedBytes,
+          usePct: 38
+        }
+      ],
+      inodes: { total: 6553600, used: 917504, free: 5636096, pct: 14 },
+      appStorageBytes: Math.max(appStorageBytes, 1280 * 1024 * 1024),
+      logsBytes: this.simLogsBytes,
+      currentDirBytes: this.listFiles(dirPath).reduce((s, f) => s + (f.dirSizeBytes || f.sizeBytes || 0), 0)
+    };
+  }
+
+  analyzeFolderSizes(dirPath) {
+    const items = this.listFiles(dirPath);
+    const sizes = {};
+    for (const item of items) {
+      sizes[item.path] = item.dirSizeBytes || item.sizeBytes || 4096;
+    }
+    return sizes;
+  }
+
+  cleanSystemLogs() {
+    this.simLogsBytes = Math.round(180 * 1024 * 1024);
+    return { success: true, message: '[Simulated] Cleaned rotated & older journal logs (> 3 days)' };
   }
 }
 

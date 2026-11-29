@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, Sun, Moon, ShieldCheck, LogOut, Wifi } from 'lucide-react';
+import { ChevronDown, ChevronRight, Sun, Moon, ShieldCheck, LogOut, Wifi, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 
-export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpen2FA, onOpenConnect, onLogout }) {
+export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, isSidebarOpen, onToggleSidebar, onOpen2FA, onOpenConnect, onLogout }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const profileName = sessionStorage.getItem('uptrix_user') || vpsStatus?.username || 'root';
@@ -24,10 +24,21 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
   const host = vpsStatus?.host || '187.77.188.152';
 
   return (
-    <header className="h-[68px] min-h-[68px] max-h-[68px] box-border px-6 flex items-center justify-between bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-20 transition-colors duration-200">
-      {/* System Specs on the left */}
-      <div className="flex items-center gap-2 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 min-w-0">
-        <div className="flex items-center gap-2">
+    <header className="h-[68px] min-h-[68px] max-h-[68px] box-border px-4 sm:px-6 flex items-center justify-between bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-20 transition-colors duration-200">
+      {/* Sidebar Toggle & System Specs on the left */}
+      <div className="flex items-center gap-2.5 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 min-w-0">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          title={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+          aria-label={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+          aria-expanded={isSidebarOpen}
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 transition-colors"
+        >
+          {isSidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+        </button>
+
+        <div className="flex items-center gap-2 min-w-0">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Host Connected" />
           <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
             {distro}
