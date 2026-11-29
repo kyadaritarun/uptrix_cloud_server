@@ -24,6 +24,7 @@ import {
   Check,
   X
 } from 'lucide-react';
+import PaginationBar from './PaginationBar';
 
 export default function FirewallSecurityView({ vpsStatus, showNotification }) {
   const [data, setData] = useState(null);
@@ -36,6 +37,8 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
   const [activeTab, setActiveTab] = useState('rules'); // 'rules' | 'sockets'
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [quickBusyKey, setQuickBusyKey] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 8;
 
   // Add Rule Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -297,6 +300,29 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
     );
   });
 
+  const handleSwitchTab = (tab) => {
+    setActiveTab(tab);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (val) => {
+    setSearch(val);
+    setCurrentPage(1);
+  };
+
+  const handleActionFilterChange = (f) => {
+    setActionFilter(f);
+    setCurrentPage(1);
+  };
+
+  const rulesTotalPages = Math.max(1, Math.ceil(filteredRules.length / itemsPerPage));
+  const safeRulesPage = Math.min(currentPage, rulesTotalPages);
+  const paginatedRules = filteredRules.slice((safeRulesPage - 1) * itemsPerPage, safeRulesPage * itemsPerPage);
+
+  const socketsTotalPages = Math.max(1, Math.ceil(filteredSockets.length / itemsPerPage));
+  const safeSocketsPage = Math.min(currentPage, socketsTotalPages);
+  const paginatedSockets = filteredSockets.slice((safeSocketsPage - 1) * itemsPerPage, safeSocketsPage * itemsPerPage);
+
   if (loading && !data) {
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center shadow-sm">
@@ -543,7 +569,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 flex-wrap">
         <div className="flex bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700/80">
           <button
-            onClick={() => setActiveTab('rules')}
+            onClick={() => handleSwitchTab('rules')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               activeTab === 'rules'
                 ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
@@ -555,7 +581,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
           </button>
 
           <button
-            onClick={() => setActiveTab('sockets')}
+            onClick={() => handleSwitchTab('sockets')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
               activeTab === 'sockets'
                 ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
@@ -579,12 +605,12 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
               type="text"
               placeholder={activeTab === 'rules' ? 'Search port, action, comment...' : 'Search port, process, IP...'}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 shadow-2xs"
             />
             {search && (
               <button
-                onClick={() => setSearch('')}
+                onClick={() => handleSearchChange('')}
                 title="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
@@ -598,7 +624,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
               {['all', 'allow', 'deny', 'limit'].map((f) => (
                 <button
                   key={f}
-                  onClick={() => setActionFilter(f)}
+                  onClick={() => handleActionFilterChange(f)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold uppercase transition-all ${
                     actionFilter === f
                       ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
@@ -644,7 +670,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                         Inspect open ports in Listening Sockets and allow or block them with 1 click.
                       </p>
                       <button
-                        onClick={() => setActiveTab('sockets')}
+                        onClick={() => handleSwitchTab('sockets')}
                         className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
                       >
                         <Activity size={12} />
@@ -657,7 +683,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                 <div className="flex items-center gap-2 flex-wrap justify-center">
                   {(search || actionFilter !== 'all') ? (
                     <button
-                      onClick={() => { setSearch(''); setActionFilter('all'); }}
+                      onClick={() => { handleSearchChange(''); handleActionFilterChange('all'); }}
                       className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                     >
                       Clear Filters
@@ -699,7 +725,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
-                  {filteredRules.map((rule) => {
+                  {paginatedRules.map((rule) => {
                     const isAllow = rule.action.includes('ALLOW');
                     const isDeny = rule.action.includes('DENY');
 
@@ -770,6 +796,12 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
               </table>
             )}
           </div>
+          <PaginationBar
+            totalItems={filteredRules.length}
+            currentPage={safeRulesPage}
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
 
@@ -785,7 +817,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                 </p>
                 {search && (
                   <button
-                    onClick={() => setSearch('')}
+                    onClick={() => handleSearchChange('')}
                     className="mt-2 text-indigo-600 dark:text-indigo-400 text-xs font-bold hover:underline"
                   >
                     Clear search filter
@@ -805,7 +837,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs font-mono">
-                  {filteredSockets.map((socket, idx) => {
+                  {paginatedSockets.map((socket, idx) => {
                     const isExposed = !socket.isLocalhost && !socket.isProtected;
                     const busyAllow = quickBusyKey === `${socket.port}-allow`;
                     const busyDeny = quickBusyKey === `${socket.port}-deny`;
@@ -906,6 +938,12 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
               </table>
             )}
           </div>
+          <PaginationBar
+            totalItems={filteredSockets.length}
+            currentPage={safeSocketsPage}
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
 
