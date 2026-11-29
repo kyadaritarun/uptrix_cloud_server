@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar';
 import MetricsCards from './components/MetricsCards';
 import DaemonHealthRadar from './components/DaemonHealthRadar';
 import TopProcessesCard from './components/TopProcessesCard';
+import OverviewBottomGrid from './components/OverviewBottomGrid';
 import TestServersView from './components/TestServersView';
 import DeploymentsView from './components/DeploymentsView';
 import ApplicationLogsView from './components/ApplicationLogsView';
@@ -53,6 +54,11 @@ export default function App({ onLogout }) {
   const [deployments, setDeployments] = useState([]);
   const [processes, setProcesses] = useState([]);
   const [services, setServices] = useState([]);
+  const [firewallSummary, setFirewallSummary] = useState(null);
+  const [sslSummary, setSslSummary] = useState(null);
+  const [streamPaused, setStreamPaused] = useState(false);
+  const streamPausedRef = useRef(false);
+  streamPausedRef.current = streamPaused;
   
   // Modals
   const [isConnectOpen, setConnectOpen] = useState(false);
@@ -159,13 +165,33 @@ export default function App({ onLogout }) {
     return () => clearInterval(timer);
   }, [deployments]);
 
+  const fetchSecuritySummary = async () => {
+    try {
+      const [fwRes, sslRes] = await Promise.all([
+        fetch('/api/firewall'),
+        fetch('/api/ssl')
+      ]);
+      if (fwRes.ok) setFirewallSummary(await fwRes.json());
+      if (sslRes.ok) setSslSummary(await sslRes.json());
+    } catch (e) {
+      console.error('Error fetching overview security summary:', e);
+    }
+  };
+
   useEffect(() => {
     fetchStatus();
     fetchMetrics();
     fetchTestServers();
     fetchDeployments();
     fetchProcessesAndServices();
+    fetchSecuritySummary();
   }, []);
+
+  useEffect(() => {
+    if (currentTab === 'overview') {
+      fetchSecuritySummary();
+    }
+  }, [currentTab, vpsStatus?.connected, vpsStatus?.isDemo]);
 
   // 2. Real-time Telemetry WebSocket
   useEffect(() => {
@@ -176,6 +202,7 @@ export default function App({ onLogout }) {
       ws = new WebSocket(wsUrl('metrics'));
 
       ws.onmessage = (event) => {
+        if (streamPausedRef.current) return;
         try {
           const data = JSON.parse(event.data);
           const telemetry = data?.type === 'metrics' && data.payload ? data.payload : (data?.payload || data);
@@ -359,8 +386,6 @@ export default function App({ onLogout }) {
       <Sidebar 
         currentTab={currentTab} 
         setTab={setTab} 
-        vpsStatus={vpsStatus} 
-        onOpenConnect={() => setConnectOpen(true)} 
       />
 
       {/* Main Content Area */}
@@ -371,6 +396,7 @@ export default function App({ onLogout }) {
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpen2FA={() => setTwoFactorOpen(true)}
+          onOpenConnect={() => setConnectOpen(true)}
           onLogout={onLogout}
         />
 
@@ -378,147 +404,49 @@ export default function App({ onLogout }) {
           {/* TAB 1: OVERVIEW & REAL-TIME LOAD */}
           {currentTab === 'overview' && (
             <div className="flex flex-col gap-6">
-              <MetricsCards metrics={metrics} osInfo={vpsStatus.osInfo} />
-
-              {/* Daemon & Port Health Radar (Nginx, Postgres, Docker, SSH) */}
-              <DaemonHealthRadar 
-                daemons={metrics?.daemons || (metrics?.payload?.daemons)}
-                onQuickAction={runQuickAction}
+              <MetricsCards
+                metrics={metrics}
+                vpsStatus={vpsStatus}
+                deployments={deployments}
+                firewallSummary={firewallSummary}
+                sslSummary={sslSummary}
+                streamPaused={streamPaused}
+                onToggleStream={() => setStreamPaused(p => !p)}
                 onNavigateTab={setTab}
+                onOpenDeploy={() => setDeployOpen(true)}
+                onQuickAction={runQuickAction}
+                onDeployAction={handleDeploymentAction}
               />
 
-              {/* Top 5 Resource Consuming Processes Table */}
-              <TopProcessesCard 
-                processes={processes}
-                onKillProcess={handleKillProcess}
-                onNavigateProcesses={() => setTab('processes')}
-                onRefresh={fetchProcessesAndServices}
-                onOpenTerminalWithCmd={(cmd) => {
-                  setTerminalInitialCmd(cmd);
-                  setTab('terminal');
-                }}
+              <OverviewBottomGrid
+                deployments={deployments}
+                sslSummary={sslSummary}
+                firewallSummary={firewallSummary}
+                daemons={metrics?.daemons || metrics?.payload?.daemons}
+                sessions={metrics?.sessions || metrics?.payload?.sessions}
+                onNavigateTab={setTab}
+                onOpenDeploy={() => setDeployOpen(true)}
+                onDeployAction={handleDeploymentAction}
+                onOpenLogs={(app) => setSelectedLogsApp(app)}
               />
 
-              {/* Quick Jump Previews: Test Servers & Deployments */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Test Server Snapshot */}
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                        <Server size={16} />
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">Test Server Sandboxes</h4>
-                    </div>
-                    <button 
-                      onClick={() => setTab('test-servers')} 
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                    >
-                      View All ({testServers.length})
-                    </button>
-                  </div>
-
-                  {testServers.length === 0 ? (
-                    <div className="py-8 text-center flex flex-col items-center">
-                      <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-3">
-                        <Server size={20} />
-                      </div>
-                      <h5 className="text-sm font-bold text-slate-900 dark:text-white">No Active Database Services</h5>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mt-1 mb-4">
-                        Spin up PostgreSQL 16 databases and pgAdmin 4 Web GUIs with instant .env connection credentials.
-                      </p>
-                      <button 
-                        onClick={() => setCreateServerOpen(true)} 
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-xs"
-                      >
-                        <Plus size={14} /> Spin Up Test Server
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {testServers.slice(0, 3).map((s) => (
-                        <div key={s.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-                          <div>
-                            <div className="font-bold text-xs text-slate-900 dark:text-white">{s.name}</div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{s.image} • {s.ports}</div>
-                          </div>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                            s.state === 'running' || s.status.includes('Up') 
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' 
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                          }`}>
-                            {s.state === 'running' || s.status.includes('Up') ? 'Running' : 'Stopped'}
-                          </span>
-                        </div>
-                      ))}
-                      <button 
-                        onClick={() => setCreateServerOpen(true)} 
-                        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/80 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-colors mt-1"
-                      >
-                        <Plus size={14} /> Create Another Test Server
-                      </button>
-                    </div>
-                  )}
+              {/* Daemon Radar + Top Processes Side by Side */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+                <div className="xl:col-span-5 flex flex-col">
+                  <DaemonHealthRadar 
+                    daemons={metrics?.daemons || (metrics?.payload?.daemons)}
+                    onQuickAction={runQuickAction}
+                    onNavigateTab={setTab}
+                  />
                 </div>
 
-                {/* Deployed Apps Snapshot */}
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
-                        <Zap size={16} />
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">Active Deployments</h4>
-                    </div>
-                    <button 
-                      onClick={() => setTab('deployments')} 
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                    >
-                      View All ({deployments.length})
-                    </button>
-                  </div>
-
-                  {deployments.length === 0 ? (
-                    <div className="py-8 text-center flex flex-col items-center">
-                      <div className="w-12 h-12 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200 dark:border-cyan-800 flex items-center justify-center text-cyan-600 dark:text-cyan-400 mb-3">
-                        <Rocket size={20} />
-                      </div>
-                      <h5 className="text-sm font-bold text-slate-900 dark:text-white">No Apps Deployed</h5>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mt-1 mb-4">
-                        Connect GitHub repositories or local directories with automated build scripts & zero-downtime PM2.
-                      </p>
-                      <button 
-                        onClick={() => setDeployOpen(true)} 
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-xs"
-                      >
-                        <Plus size={14} /> Deploy New Application
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {deployments.slice(0, 3).map((d) => (
-                        <div key={d.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-                          <div>
-                            <div className="font-bold text-xs text-slate-900 dark:text-white">{d.name}</div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Port {d.port} • {d.type}</div>
-                          </div>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                            d.status === 'healthy' 
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' 
-                              : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
-                          }`}>
-                            {d.status}
-                          </span>
-                        </div>
-                      ))}
-                      <button 
-                        onClick={() => setDeployOpen(true)} 
-                        className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 text-cyan-600 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800/80 hover:bg-cyan-50/50 dark:hover:bg-cyan-950/30 transition-colors mt-1"
-                      >
-                        <Plus size={14} /> Deploy New Application
-                      </button>
-                    </div>
-                  )}
+                <div className="xl:col-span-7 flex flex-col">
+                  <TopProcessesCard 
+                    processes={processes}
+                    onKillProcess={handleKillProcess}
+                    onNavigateProcesses={() => setTab('processes')}
+                    onRefresh={fetchProcessesAndServices}
+                  />
                 </div>
               </div>
             </div>

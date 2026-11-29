@@ -185,6 +185,13 @@ class VPSSimulator {
         +(0.40 + Math.sin(time / 40000) * 0.1).toFixed(2),
         0.35
       ],
+      network: {
+        rxKbps: +(420 + Math.sin(time / 5000) * 180 + Math.random() * 60).toFixed(1),
+        txKbps: +(280 + Math.cos(time / 6000) * 110 + Math.random() * 45).toFixed(1),
+        rxTotalGb: 48.2,
+        txTotalGb: 62.7,
+        activeConnections: 138 + Math.floor(Math.sin(time / 7000) * 14)
+      },
       uptime: this.osInfo.uptime,
       daemons: [
         {

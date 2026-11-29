@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, Clock, Sun, Moon, ShieldCheck, LogOut } from 'lucide-react';
+import { ChevronDown, ChevronRight, Sun, Moon, ShieldCheck, LogOut, Wifi } from 'lucide-react';
 
-export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpen2FA, onLogout }) {
+export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpen2FA, onOpenConnect, onLogout }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const profileName = sessionStorage.getItem('uptrix_user') || vpsStatus?.username || 'root';
@@ -21,7 +21,6 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
   }
 
   const cpuCores = metrics?.cpu?.cores || osInfo?.cpuCores || 4;
-  const uptime = metrics?.uptime || osInfo?.uptime || 'Active';
   const host = vpsStatus?.host || '187.77.188.152';
 
   return (
@@ -82,15 +81,15 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
             />
 
             {/* Dropdown Menu */}
-            <div className="absolute right-0 top-full mt-2 w-76 sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-2xl p-2.5 z-40 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-2">
+            <div className="absolute right-0 top-full mt-2 w-72 sm:w-76 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-40 animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1.5">
               
               {/* Profile Header */}
-              <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-850/80 border border-slate-100 dark:border-slate-800/60 flex items-center gap-3">
+              <div className="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-sky-50/40 dark:from-slate-800/70 dark:to-slate-900 border border-slate-200/70 dark:border-slate-800 flex items-center gap-3">
                 <div className="relative">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-sky-400 text-white flex items-center justify-center font-bold text-base shadow-sm uppercase shrink-0 ring-1 ring-white/20 dark:ring-slate-700/50">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-cyan-400 text-white flex items-center justify-center font-bold text-base shadow-sm uppercase shrink-0 ring-1 ring-white/20 dark:ring-slate-700/50">
                     {initial}
                   </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-850" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
                 </div>
 
                 <div className="min-w-0 flex-1">
@@ -98,74 +97,90 @@ export default function Navbar({ vpsStatus, metrics, theme, onToggleTheme, onOpe
                     <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
                       {profileName}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60">
                       Admin
                     </span>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {host}
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    <span className="truncate">{host}</span>
                   </div>
                 </div>
               </div>
 
-              {/* System Uptime Telemetry Card */}
-              <div className="px-3 py-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-850/60 border border-slate-200/60 dark:border-slate-800/60 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/10 dark:bg-amber-500/15 border border-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
-                    <Clock size={15} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                      System Uptime
-                    </div>
-                    <div className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5">
-                      {uptime}
-                    </div>
+              {/* Connection Status Card */}
+              <div className="rounded-xl p-3 bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
+                    Connection
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${
+                      vpsStatus?.connected ? 'bg-emerald-500 animate-pulse' : (vpsStatus?.mode === 'demo' ? 'bg-sky-500' : 'bg-rose-500')
+                    }`} />
+                    <span className={`text-[10px] font-bold ${
+                      vpsStatus?.connected ? 'text-emerald-600 dark:text-emerald-400' : (vpsStatus?.mode === 'demo' ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400')
+                    }`}>
+                      {vpsStatus?.mode === 'demo' ? 'DEMO' : (vpsStatus?.connected ? 'LIVE SSH' : 'OFFLINE')}
+                    </span>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/50">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Live
-                </span>
-              </div>
 
-              <div className="border-t border-slate-100 dark:border-slate-800/70 my-0.5" />
+                <div className="text-[12px] font-bold font-mono text-slate-800 dark:text-slate-200 truncate mb-0.5">
+                  {vpsStatus?.host || '127.0.0.1'}
+                </div>
+
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
+                  Port: {vpsStatus?.port || 22} • User: {vpsStatus?.username || 'root'}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onOpenConnect?.();
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-colors shadow-sm"
+                >
+                  <Wifi size={13} className="text-indigo-500" />
+                  {vpsStatus?.mode === 'demo' ? 'Switch to Real VPS' : 'Manage Connection'}
+                </button>
+              </div>
 
               {/* Actions List */}
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-0.5">
                 
-                {/* Theme Switcher Row with Sliding Pill Switch */}
+                {/* Theme Switcher Row */}
                 <button
                   onClick={onToggleTheme}
                   className="w-full flex items-center justify-between p-2 rounded-xl text-left hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-all duration-150 group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 rounded-lg bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 transition-transform group-hover:scale-105">
-                      {theme === 'light' ? (
-                        <Moon size={15} />
-                      ) : (
+                      {theme === 'dark' ? (
                         <Sun size={15} className="text-amber-500" />
+                      ) : (
+                        <Moon size={15} />
                       )}
                     </div>
                     <div>
                       <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                        {theme === 'light' ? 'Dark Mode' : 'White Theme'}
+                        Dark Mode
                       </div>
                       <div className="text-[10px] text-slate-400 dark:text-slate-500">
-                        {theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+                        {theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                       </div>
                     </div>
                   </div>
 
-                  {/* Modern interactive switch pill */}
+                  {/* Interactive switch: ON when dark mode is active */}
                   <div 
                     className={`w-9 h-5 flex items-center rounded-full p-0.5 transition-colors duration-200 shrink-0 ${
-                      theme === 'light' ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-750 dark:bg-slate-700'
+                      theme === 'dark' ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-700'
                     }`}
                   >
                     <div 
-                      className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 ${
-                        theme === 'light' ? 'translate-x-4' : 'translate-x-0'
+                      className={`bg-white w-4 h-4 rounded-full shadow-sm transform transition-transform duration-200 ${
+                        theme === 'dark' ? 'translate-x-4' : 'translate-x-0'
                       }`} 
                     />
                   </div>

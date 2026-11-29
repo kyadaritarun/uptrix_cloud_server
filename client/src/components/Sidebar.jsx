@@ -7,12 +7,11 @@ import {
   FolderTree, 
   FileText,
   ScrollText,
-  Wifi,
   ShieldCheck,
   Lock
 } from 'lucide-react';
 
-export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }) {
+export default function Sidebar({ currentTab, setTab }) {
   const navItems = [
     { id: 'overview', label: 'Overview & Load', icon: LayoutDashboard },
     { id: 'deployments', label: 'Deployments', icon: Rocket },
@@ -86,42 +85,6 @@ export default function Sidebar({ currentTab, setTab, vpsStatus, onOpenConnect }
         })}
       </nav>
 
-      {/* Sidebar Footer with Connection Status */}
-      <div className="p-3.5 border-t border-slate-200 dark:border-slate-800/80">
-        <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-              Connection
-            </span>
-            <div className="flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${
-                vpsStatus.connected ? 'bg-emerald-500 animate-pulse' : (vpsStatus.mode === 'demo' ? 'bg-sky-500' : 'bg-rose-500')
-              }`} />
-              <span className={`text-[10px] font-bold ${
-                vpsStatus.connected ? 'text-emerald-600 dark:text-emerald-400' : (vpsStatus.mode === 'demo' ? 'text-sky-600 dark:text-sky-400' : 'text-rose-600 dark:text-rose-400')
-              }`}>
-                {vpsStatus.mode === 'demo' ? 'DEMO' : (vpsStatus.connected ? 'LIVE SSH' : 'OFFLINE')}
-              </span>
-            </div>
-          </div>
-
-          <div className="text-[12px] font-bold font-mono text-slate-800 dark:text-slate-200 truncate mb-0.5">
-            {vpsStatus.host || '127.0.0.1'}
-          </div>
-
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
-            Port: {vpsStatus.port || 22} • User: {vpsStatus.username || 'root'}
-          </div>
-
-          <button
-            onClick={onOpenConnect}
-            className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/80 transition-colors shadow-sm"
-          >
-            <Wifi size={13} className="text-indigo-500" />
-            {vpsStatus.mode === 'demo' ? 'Switch to Real VPS' : 'Manage Connection'}
-          </button>
-        </div>
-      </div>
     </aside>
   );
 }

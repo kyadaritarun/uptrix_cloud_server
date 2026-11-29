@@ -33,6 +33,7 @@ class SSHManager {
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
     this.prevCpuStats = new Map();
+    this.prevNetStats = null;
     this.osInfo = {
       hostname: 'Unconnected',
       distro: 'Linux',
@@ -338,6 +339,8 @@ class SSHManager {
         echo "===CPU==="; head -n 16 /proc/stat 2>/dev/null || (top -bn1 | grep "Cpu(s)");
         echo "===DAEMONS==="; systemctl is-active nginx postgresql docker ssh 2>/dev/null;
         echo "===PORTS==="; ss -H -tlpn sport = :80 or sport = :443 or sport = :5432 or sport = :22 2>/dev/null;
+        echo "===NET==="; cat /proc/net/dev 2>/dev/null;
+        echo "===TCP==="; ss -H -t state established 2>/dev/null | wc -l;
         echo "===SESSIONS==="; who 2>/dev/null;
       `;
 
@@ -365,6 +368,8 @@ class SSHManager {
     const cpuRaw = getSection('CPU');
     const daemonsRaw = getSection('DAEMONS');
     const portsRaw = getSection('PORTS');
+    const netRaw = getSection('NET');
+    const tcpRaw = getSection('TCP');
     const sessionsRaw = getSection('SESSIONS');
 
     // Parse Load Averages
@@ -531,8 +536,34 @@ class SSHManager {
       uptimeText = 'up ' + upMatch[1].trim();
     }
 
+    // Parse Network I/O from /proc/net/dev
+    let rxBytesTotal = 0;
+    let txBytesTotal = 0;
+    for (const line of netRaw.split('\n')) {
+      if (!line.includes(':')) continue;
+      const [ifacePart, statsPart] = line.split(':');
+      const iface = ifacePart.trim();
+      if (!iface || iface === 'lo') continue;
+      const nums = statsPart.trim().split(/\s+/);
+      if (nums.length >= 9) {
+        rxBytesTotal += parseInt(nums[0], 10) || 0;
+        txBytesTotal += parseInt(nums[8], 10) || 0;
+      }
+    }
+
+    const nowTs = Date.now();
+    let rxKbps = 0;
+    let txKbps = 0;
+    if (this.prevNetStats && nowTs > this.prevNetStats.ts) {
+      const dtSec = Math.max(0.5, (nowTs - this.prevNetStats.ts) / 1000);
+      rxKbps = Math.max(0, +(((rxBytesTotal - this.prevNetStats.rxBytes) / 1024) / dtSec).toFixed(1));
+      txKbps = Math.max(0, +(((txBytesTotal - this.prevNetStats.txBytes) / 1024) / dtSec).toFixed(1));
+    }
+    this.prevNetStats = { rxBytes: rxBytesTotal, txBytes: txBytesTotal, ts: nowTs };
+    const activeConnections = parseInt(tcpRaw, 10) || 0;
+
     return {
-      timestamp: Date.now(),
+      timestamp: nowTs,
       cpu: {
         usagePercent: cpuPercent,
         cores: this.osInfo.cpuCores || 4,
@@ -554,6 +585,13 @@ class SSHManager {
         usedMb: diskUsed,
         usagePercent: diskPercent,
         breakdown: diskBreakdown
+      },
+      network: {
+        rxKbps,
+        txKbps,
+        rxTotalGb: +(rxBytesTotal / (1024 ** 3)).toFixed(2),
+        txTotalGb: +(txBytesTotal / (1024 ** 3)).toFixed(2),
+        activeConnections
       },
       loadAvg,
       uptime: uptimeText,
