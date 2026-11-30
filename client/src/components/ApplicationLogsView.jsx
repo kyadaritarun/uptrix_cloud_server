@@ -269,7 +269,11 @@ export default function ApplicationLogsView({ deployments = [], onOpenTerminalWi
   const logContainerRef = useRef(null);
 
   useEffect(() => {
-    if (!selectedAppId && deployments.length > 0) {
+    if (deployments.length === 0) {
+      if (selectedAppId !== 'all') setSelectedAppId('all');
+      return;
+    }
+    if (!selectedAppId || (selectedAppId !== 'all' && !deployments.some(d => d.id === selectedAppId))) {
       setSelectedAppId(deployments[0].id);
     }
   }, [deployments, selectedAppId]);

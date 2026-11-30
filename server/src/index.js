@@ -342,6 +342,89 @@ app.post('/api/test-servers/:id/action', async (req, res) => {
 });
 
 // 4. Deployments (PaaS Hub)
+async function readHiddenIds() {
+  try {
+    return await dockerManager.getHiddenDeployments();
+  } catch {
+    return [];
+  }
+}
+
+async function getHiddenDeploymentsMeta() {
+  const ids = await readHiddenIds();
+  const hiddenIds = new Set(ids);
+  const hiddenNames = new Set();
+  const hiddenDomains = new Set();
+  const hiddenPaths = [];
+
+  if (hiddenIds.size > 0) {
+    const allDeps = await deployManager.getDeployments().catch(() => []);
+    for (const d of allDeps) {
+      if (!d || (!hiddenIds.has(d.id) && !hiddenIds.has(d.name))) continue;
+      const name = String(d.name || '').trim().toLowerCase();
+      if (name) hiddenNames.add(name);
+      const deployPath = String(d.deployPath || `${config.appsDir}/${d.name}`).replace(/\/+$/, '').toLowerCase();
+      if (deployPath && deployPath !== '/') hiddenPaths.push(deployPath);
+      if (d.domain) {
+        for (const dom of String(d.domain).split(/[\s,]+/)) {
+          const clean = dom.trim().toLowerCase();
+          if (clean) hiddenDomains.add(clean);
+        }
+      }
+    }
+  }
+
+  return { hiddenIds, hiddenNames, hiddenDomains, hiddenPaths };
+}
+
+function isPathHiddenForApps(targetPath, itemName, meta) {
+  if (!meta || meta.hiddenIds.size === 0) return false;
+  const cleanPath = String(targetPath || '').replace(/\/+$/, '').toLowerCase();
+  if (!cleanPath) return false;
+
+  if (meta.hiddenPaths.some((hp) => cleanPath === hp || cleanPath.startsWith(`${hp}/`))) {
+    return true;
+  }
+
+  // Hide nginx site configs and pm2/log files matching hidden apps or domains
+  const nameLower = String(itemName || cleanPath.split('/').pop() || '').toLowerCase();
+  const baseNoConf = nameLower.replace(/\.(conf|log|err\.log|out\.log)$/, '');
+  if (
+    cleanPath.startsWith('/etc/nginx/sites-available/') ||
+    cleanPath.startsWith('/etc/nginx/sites-enabled/') ||
+    cleanPath.includes('/.pm2/logs/')
+  ) {
+    if (meta.hiddenNames.has(nameLower) || meta.hiddenNames.has(baseNoConf) || meta.hiddenDomains.has(nameLower) || meta.hiddenDomains.has(baseNoConf)) {
+      return true;
+    }
+    for (const hn of meta.hiddenNames) {
+      if (nameLower.startsWith(`${hn}-`) || nameLower.startsWith(`${hn}.`)) return true;
+    }
+  }
+
+  return false;
+}
+
+app.get('/api/deployments/hidden', async (req, res) => {
+  try {
+    const hiddenIds = await readHiddenIds();
+    res.json({ hiddenIds });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/deployments/hidden', async (req, res) => {
+  try {
+    const raw = req.body?.hiddenIds;
+    if (!Array.isArray(raw)) return res.status(400).json({ error: 'hiddenIds array is required' });
+    const cleanIds = await dockerManager.saveHiddenDeployments(raw);
+    res.json({ success: true, hiddenIds: cleanIds });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/deployments', async (req, res) => {
   try {
     const list = await deployManager.getDeployments();
@@ -391,7 +474,31 @@ app.get('/api/deployments/:id/runtime-logs', async (req, res) => {
   const { id } = req.params;
   const { lines } = req.query;
   try {
+    const meta = await getHiddenDeploymentsMeta();
+    if (id !== 'all' && (meta.hiddenIds.has(id) || meta.hiddenNames.has(String(id).toLowerCase()))) {
+      return res.json({ success: true, id, name: id, type: 'pm2', lines: Number(lines) || 100, output: 'No logs available.' });
+    }
     const data = await deployManager.getRuntimeLogs(id, lines);
+    if (id === 'all' && meta.hiddenNames.size > 0 && typeof data?.output === 'string') {
+      const filteredLines = [];
+      let inHiddenSection = false;
+      for (const line of data.output.split('\n')) {
+        const secMatch = line.match(/^═══\s*(.+?)\s*•\s*(stderr|stdout)/);
+        if (secMatch) {
+          const secApp = secMatch[1].trim().toLowerCase();
+          inHiddenSection = meta.hiddenNames.has(secApp) || Array.from(meta.hiddenNames).some((hn) => secApp.startsWith(`${hn}-`));
+          if (inHiddenSection) continue;
+        }
+        const prefixMatch = line.match(/^\[([^\]]+)\]\s/);
+        if (prefixMatch) {
+          const tag = prefixMatch[1].trim().toLowerCase();
+          if (meta.hiddenNames.has(tag)) continue;
+        }
+        if (inHiddenSection) continue;
+        filteredLines.push(line);
+      }
+      data.output = filteredLines.join('\n').trim() || 'No PM2 logs found.';
+    }
     res.json({ success: true, ...data });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -522,11 +629,18 @@ app.post('/api/services/:name/action', async (req, res) => {
 app.get('/api/files', async (req, res) => {
   const dirPath = req.query.path || '/opt/uptrix-apps';
   try {
-    if (sshManager.isConnected) {
-      const files = await sshManager.listFiles(dirPath);
-      return res.json(files);
+    const meta = await getHiddenDeploymentsMeta();
+    const cleanDir = cleanRemotePath(dirPath);
+    if (isPathHiddenForApps(cleanDir, '', meta)) {
+      return res.json([]);
     }
-    res.json(simulator.listFiles(dirPath));
+    const rawFiles = sshManager.isConnected
+      ? await sshManager.listFiles(cleanDir)
+      : simulator.listFiles(cleanDir);
+    const visibleFiles = (Array.isArray(rawFiles) ? rawFiles : []).filter(
+      (item) => !isPathHiddenForApps(item.path || `${cleanDir}/${item.name}`, item.name, meta)
+    );
+    res.json(visibleFiles);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -576,11 +690,16 @@ app.post('/api/files/read', async (req, res) => {
   const { filePath } = req.body || {};
   if (!filePath) return res.status(400).json({ error: 'File path is required' });
   try {
+    const meta = await getHiddenDeploymentsMeta();
+    const safePath = cleanRemotePath(filePath);
+    if (isPathHiddenForApps(safePath, '', meta)) {
+      return res.status(404).json({ error: 'File not found' });
+    }
     if (sshManager.isConnected) {
-      const content = await sshManager.readFile(filePath);
+      const content = await sshManager.readFile(safePath);
       return res.json({ content });
     }
-    res.json({ content: simulator.readFile(filePath) });
+    res.json({ content: simulator.readFile(safePath) });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -718,7 +837,11 @@ app.get('/api/files/download', async (req, res) => {
   }
 
   try {
+    const meta = await getHiddenDeploymentsMeta();
     const safePath = cleanRemotePath(targetPath);
+    if (isPathHiddenForApps(safePath, '', meta)) {
+      return res.status(404).json({ error: 'Item not found' });
+    }
     const itemName = safePath.split('/').filter(Boolean).pop() || 'download';
 
     if (!sshManager.isConnected) {
@@ -948,9 +1071,66 @@ app.post('/api/firewall/reload', async (req, res) => {
 // 10. SSL Certificates & HTTPS (Certbot / Let's Encrypt / Nginx)
 app.get('/api/ssl', async (req, res) => {
   try {
-    const info = sshManager.isConnected
-      ? await sslManager.getSslInfo()
-      : simulator.getSslInfo();
+    const [info, meta] = await Promise.all([
+      sshManager.isConnected ? sslManager.getSslInfo() : simulator.getSslInfo(),
+      getHiddenDeploymentsMeta()
+    ]);
+
+    if (meta.hiddenIds.size > 0 && info && typeof info === 'object') {
+      const isHiddenDomain = (dom) => {
+        const clean = String(dom || '').trim().toLowerCase();
+        return clean && meta.hiddenDomains.has(clean);
+      };
+
+      const filteredDomains = (info.domains || []).filter((d) => {
+        const domName = String(d?.domain || '').trim().toLowerCase();
+        const certName = String(d?.certName || '').trim().toLowerCase();
+        return !isHiddenDomain(domName) && !meta.hiddenNames.has(certName);
+      });
+
+      const filteredCerts = (info.certificates || []).filter((c) => {
+        const certName = String(c?.name || '').trim().toLowerCase();
+        const primary = String(c?.primaryDomain || '').trim().toLowerCase();
+        if (meta.hiddenNames.has(certName) || isHiddenDomain(primary) || isHiddenDomain(certName)) {
+          return false;
+        }
+        const doms = Array.isArray(c?.domains) ? c.domains : [];
+        if (doms.length > 0 && doms.every((d) => isHiddenDomain(d))) {
+          return false;
+        }
+        return true;
+      }).map((c) => {
+        if (!Array.isArray(c?.domains)) return c;
+        const visibleDoms = c.domains.filter((d) => !isHiddenDomain(d));
+        return visibleDoms.length === c.domains.length ? c : { ...c, domains: visibleDoms };
+      });
+
+      let validCerts = 0;
+      let expiringSoon = 0;
+      let expiredCerts = 0;
+      for (const c of filteredCerts) {
+        if (c.isExpired) expiredCerts++;
+        else if (c.daysRemaining <= 14) {
+          expiringSoon++;
+          validCerts++;
+        } else {
+          validCerts++;
+        }
+      }
+
+      info.domains = filteredDomains;
+      info.certificates = filteredCerts;
+      info.stats = {
+        ...(info.stats || {}),
+        totalCerts: filteredCerts.length,
+        validCerts,
+        expiringSoon,
+        expiredCerts,
+        totalDomains: filteredDomains.length,
+        securedDomains: filteredDomains.filter((d) => d.hasSsl).length
+      };
+    }
+
     res.json(info);
   } catch (err) {
     res.status(500).json({ error: err.message });

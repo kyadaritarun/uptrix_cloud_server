@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import MetricsCards from './components/MetricsCards';
@@ -52,6 +52,7 @@ export default function App({ onLogout }) {
   const [metrics, setMetrics] = useState(null);
   const [testServers, setTestServers] = useState([]);
   const [deployments, setDeployments] = useState([]);
+  const [hiddenAppIds, setHiddenAppIds] = useState([]);
   const [processes, setProcesses] = useState([]);
   const [services, setServices] = useState([]);
   const [firewallSummary, setFirewallSummary] = useState(null);
@@ -155,11 +156,56 @@ export default function App({ onLogout }) {
     try {
       const res = await fetch('/api/deployments');
       const data = await res.json();
-      setDeployments(data);
+      setDeployments(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error('Error fetching deployments:', e);
     }
   };
+
+  const fetchHiddenApps = async () => {
+    try {
+      const res = await fetch('/api/deployments/hidden');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.hiddenIds)) {
+        setHiddenAppIds(data.hiddenIds);
+      }
+    } catch (e) {
+      console.error('Error fetching hidden deployments:', e);
+    }
+  };
+
+  const persistHiddenApps = async (nextIds) => {
+    try {
+      await fetch('/api/deployments/hidden', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hiddenIds: nextIds })
+      });
+      await fetchSecuritySummary();
+    } catch (e) {
+      console.error('Error saving hidden deployments:', e);
+    }
+  };
+
+  const handleHideApp = (appId) => {
+    setHiddenAppIds((prev) => {
+      if (prev.includes(appId)) return prev;
+      const next = [...prev, appId];
+      persistHiddenApps(next);
+      return next;
+    });
+  };
+
+  const handleShowAllHiddenApps = () => {
+    setHiddenAppIds([]);
+    persistHiddenApps([]);
+  };
+
+  const visibleDeployments = useMemo(
+    () => (deployments || []).filter((d) => !hiddenAppIds.includes(d.id)),
+    [deployments, hiddenAppIds]
+  );
 
   const fetchProcessesAndServices = async () => {
     try {
@@ -205,6 +251,7 @@ export default function App({ onLogout }) {
     fetchMetrics();
     fetchTestServers();
     fetchDeployments();
+    fetchHiddenApps();
     fetchProcessesAndServices();
     fetchSecuritySummary();
   }, []);
@@ -448,7 +495,7 @@ export default function App({ onLogout }) {
               <MetricsCards
                 metrics={metrics}
                 vpsStatus={vpsStatus}
-                deployments={deployments}
+                deployments={visibleDeployments}
                 firewallSummary={firewallSummary}
                 sslSummary={sslSummary}
                 streamPaused={streamPaused}
@@ -460,7 +507,7 @@ export default function App({ onLogout }) {
               />
 
               <OverviewBottomGrid
-                deployments={deployments}
+                deployments={visibleDeployments}
                 sslSummary={sslSummary}
                 firewallSummary={firewallSummary}
                 daemons={metrics?.daemons || metrics?.payload?.daemons}
@@ -508,7 +555,10 @@ export default function App({ onLogout }) {
           {/* TAB 3: DEPLOYMENTS (MINI PAAS) */}
           {currentTab === 'deployments' && (
             <DeploymentsView 
-              deployments={deployments}
+              deployments={visibleDeployments}
+              hasAnyDeployments={deployments.length > 0}
+              onHideApp={handleHideApp}
+              onShowAllHiddenApps={handleShowAllHiddenApps}
               onOpenDeploy={() => setDeployOpen(true)}
               onAction={handleDeploymentAction}
               onOpenLogs={(app) => setSelectedLogsApp(app)}
@@ -519,7 +569,7 @@ export default function App({ onLogout }) {
           {/* TAB: APPLICATION RUNTIME LOGS */}
           {currentTab === 'applogs' && (
             <ApplicationLogsView 
-              deployments={deployments}
+              deployments={visibleDeployments}
               onOpenTerminalWithCmd={(cmd) => {
                 setTerminalInitialCmd(cmd);
                 setTab('terminal');

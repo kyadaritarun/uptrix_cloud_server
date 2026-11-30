@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw, AlertTriangle, MoreHorizontal, Play, Clock, ArrowUpDown, ExternalLink } from 'lucide-react';
 import ManageDomainsModal from './ManageDomainsModal';
 import TypeBadge from './TypeBadge';
@@ -30,7 +30,16 @@ const statusOrder = { deploying: 0, failed: 1, healthy: 2, stopped: 3 };
 const FILTERS = ['all', 'healthy', 'stopped', 'failed', 'deploying'];
 const FILTER_LABELS = { all: 'All', healthy: 'Running', stopped: 'Stopped', failed: 'Errored', deploying: 'Deploying' };
 
-export default function DeploymentsView({ deployments = [], onOpenDeploy, onAction, onOpenLogs, onRefresh }) {
+export default function DeploymentsView({
+  deployments = [],
+  hasAnyDeployments = deployments.length > 0,
+  onHideApp,
+  onShowAllHiddenApps,
+  onOpenDeploy,
+  onAction,
+  onOpenLogs,
+  onRefresh
+}) {
   const [search, setSearch] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedDomainApp, setSelectedDomainApp] = useState(null);
@@ -44,6 +53,71 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteStep, setDeleteStep] = useState(1);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const rowClickRef = useRef({ id: null, count: 0, timer: null });
+  const allClickRef = useRef({ count: 0, timer: null });
+
+  useEffect(() => {
+    return () => {
+      if (rowClickRef.current.timer) clearTimeout(rowClickRef.current.timer);
+      if (allClickRef.current.timer) clearTimeout(allClickRef.current.timer);
+    };
+  }, []);
+
+  const handleRowClick = (appId, e) => {
+    if (e?.target?.closest?.('a, button, input, select')) return;
+    if (allClickRef.current.timer) clearTimeout(allClickRef.current.timer);
+    allClickRef.current = { count: 0, timer: null };
+
+    const cur = rowClickRef.current;
+    if (cur.timer) clearTimeout(cur.timer);
+
+    const nextCount = cur.id === appId ? cur.count + 1 : 1;
+    if (nextCount >= 15) {
+      rowClickRef.current = { id: null, count: 0, timer: null };
+      onHideApp?.(appId);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      rowClickRef.current = { id: null, count: 0, timer: null };
+    }, 10000);
+    rowClickRef.current = { id: appId, count: nextCount, timer };
+  };
+
+  const handleFilterClick = (f) => {
+    setFilterStatus(f);
+    setCurrentPage(1);
+
+    if (rowClickRef.current.timer) clearTimeout(rowClickRef.current.timer);
+    rowClickRef.current = { id: null, count: 0, timer: null };
+
+    if (f !== 'all') {
+      if (allClickRef.current.timer) clearTimeout(allClickRef.current.timer);
+      allClickRef.current = { count: 0, timer: null };
+      return;
+    }
+
+    const cur = allClickRef.current;
+    if (cur.timer) clearTimeout(cur.timer);
+    const nextCount = cur.count + 1;
+    if (nextCount >= 15) {
+      allClickRef.current = { count: 0, timer: null };
+      onShowAllHiddenApps?.();
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      allClickRef.current = { count: 0, timer: null };
+    }, 10000);
+    allClickRef.current = { count: nextCount, timer };
+  };
+
+  const preventMultiClickSelect = (e) => {
+    if (e.detail > 1 && !e.target?.closest?.('input, select')) {
+      e.preventDefault();
+    }
+  };
 
   /* stats */
   const stats = useMemo(() => {
@@ -153,7 +227,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
       </div>
 
       {/* ─── Toolbar: filters + search + sort ─── */}
-      {deployments.length > 0 && (
+      {hasAnyDeployments && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5">
           {/* Filter tabs */}
           <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/80">
@@ -163,7 +237,8 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
               return (
                 <button
                   key={f}
-                  onClick={() => { setFilterStatus(f); setCurrentPage(1); }}
+                  onMouseDown={preventMultiClickSelect}
+                  onClick={() => handleFilterClick(f)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all ${
                     filterStatus === f
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
@@ -225,7 +300,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
       )}
 
       {/* ─── Empty states ─── */}
-      {deployments.length === 0 ? (
+      {!hasAnyDeployments ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-14 text-center shadow-sm">
           <div className="w-14 h-14 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center mx-auto mb-4">
             <Rocket size={26} className="text-slate-400 dark:text-slate-500" />
@@ -257,7 +332,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
         /* ─── List ─── */
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
           {/* Mobile layout */}
-          <div className="lg:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+          <div onMouseDown={preventMultiClickSelect} className="lg:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
             {paginated.map((app) => {
               const isStopped = app.status === 'stopped';
               const isDeploying = app.status === 'deploying';
@@ -267,6 +342,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
               return (
                 <div
                   key={app.id}
+                  onClick={(e) => handleRowClick(app.id, e)}
                   className={`px-4 py-3.5 transition-colors flex flex-col gap-3 ${
                     isStopped
                       ? 'bg-rose-50/90 dark:bg-rose-950/35 hover:bg-rose-100/75 dark:hover:bg-rose-950/50 border-l-4 border-l-rose-500'
@@ -334,7 +410,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
           </div>
 
           {/* Desktop table layout */}
-          <table className="hidden lg:table w-full text-left border-collapse">
+          <table onMouseDown={preventMultiClickSelect} className="hidden lg:table w-full text-left border-collapse">
             <thead style={{ clipPath: 'inset(0 round 15px 15px 0 0)' }}>
               <tr className="bg-gradient-to-r from-sky-100 via-blue-100 to-cyan-100 dark:from-sky-950/80 dark:via-blue-950/80 dark:to-cyan-950/80 border-b border-sky-200 dark:border-sky-800/80 text-[11px] font-bold text-sky-900 dark:text-sky-200 uppercase tracking-wider">
                 <th className="py-3 pl-5 pr-3">Application</th>
@@ -358,6 +434,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
                 return (
                   <tr
                     key={app.id}
+                    onClick={(e) => handleRowClick(app.id, e)}
                     className={`group transition-colors ${
                       isStopped
                         ? 'bg-rose-50/90 dark:bg-rose-950/35 hover:bg-rose-100/75 dark:hover:bg-rose-950/50'

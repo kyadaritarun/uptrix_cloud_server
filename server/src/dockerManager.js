@@ -72,6 +72,37 @@ class DockerManager {
       });
     }
   }
+
+  async saveMetaAsync(data) {
+    this._metaCache = data;
+    if (db.isConfigured()) {
+      await db.setSetting('containers_meta', data).catch((e) => {
+        console.warn('[PostgreSQL] Could not save containers_meta:', e.message);
+      });
+      return;
+    }
+    try {
+      fs.mkdirSync(path.dirname(metaFilePath), { recursive: true });
+      fs.writeFileSync(metaFilePath, JSON.stringify(data, null, 2), 'utf8');
+    } catch (e) {
+      console.error('Error saving containers_meta.json:', e);
+    }
+  }
+
+  async getHiddenDeployments() {
+    const meta = await this.loadMetaAsync();
+    const raw = meta?._hiddenDeployments;
+    return Array.isArray(raw) ? raw.map((id) => String(id).trim()).filter(Boolean) : [];
+  }
+
+  async saveHiddenDeployments(hiddenIds = []) {
+    const cleanIds = Array.from(new Set(hiddenIds.map((id) => String(id).trim()).filter(Boolean)));
+    const meta = await this.loadMetaAsync();
+    const next = meta && typeof meta === 'object' ? { ...meta } : {};
+    next._hiddenDeployments = cleanIds;
+    await this.saveMetaAsync(next);
+    return cleanIds;
+  }
   // Predefined ready-to-spin test & production server templates
   getTemplates() {
     return [
@@ -169,7 +200,7 @@ class DockerManager {
       // Also include managed PostgreSQL test/production servers stored in meta
       const seenIds = new Set(containers.map(c => c.id).concat(containers.map(c => c.name)));
       for (const [key, saved] of Object.entries(meta)) {
-        if (!saved || typeof saved !== 'object') continue;
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved) || key.startsWith('_')) continue;
         if (saved.id && !seenIds.has(saved.id) && !seenIds.has(saved.name)) {
           seenIds.add(saved.id);
           if (saved.name) seenIds.add(saved.name);
