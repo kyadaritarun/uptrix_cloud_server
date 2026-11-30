@@ -86,8 +86,8 @@ export default function ProcessesView({
   const safeProcs = Array.isArray(processes) ? processes : [];
   const safeServices = Array.isArray(services) ? services : [];
 
-  const procsPerPage = 10;
-  const servicesPerPage = 9;
+  const [procsPerPage, setProcsPerPage] = useState(15);
+  const [servicesPerPage, setServicesPerPage] = useState(15);
 
   const handleRefresh = async () => {
     if (!onRefresh || isRefreshing) return;
@@ -653,6 +653,7 @@ export default function ProcessesView({
             currentPage={safeProcPage}
             itemsPerPage={procsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setProcsPerPage}
           />
         </div>
       ) : (
@@ -780,13 +781,14 @@ export default function ProcessesView({
             </div>
           )}
 
-          {svcTotalPages > 1 && (
+          {filteredServices.length > 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
               <PaginationBar
                 totalItems={filteredServices.length}
                 currentPage={safeSvcPage}
                 itemsPerPage={servicesPerPage}
                 onPageChange={setCurrentPage}
+                onItemsPerPageChange={setServicesPerPage}
               />
             </div>
           )}

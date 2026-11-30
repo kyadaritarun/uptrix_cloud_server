@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, MoreHorizontal, Play, Clock, ArrowUpDown, ExternalLink } from 'lucide-react';
+import { Rocket, Plus, GitBranch, Globe, RotateCw, Square, Trash2, FileText, Search, X, RefreshCw, AlertTriangle, MoreHorizontal, Play, Clock, ArrowUpDown, ExternalLink } from 'lucide-react';
 import ManageDomainsModal from './ManageDomainsModal';
 import TypeBadge from './TypeBadge';
+import PaginationBar from './PaginationBar';
 
 /* ─── helpers ─── */
 function timeAgo(dateStr) {
@@ -38,7 +39,7 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
   const [filterStatus, setFilterStatus] = useState('all');
   const [sortKey, setSortKey] = useState('recent');
   const [showSortMenu, setShowSortMenu] = useState(false);
-  const itemsPerPage = 8;
+  const [itemsPerPage, setItemsPerPage] = useState(15);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteStep, setDeleteStep] = useState(1);
@@ -505,39 +506,13 @@ export default function DeploymentsView({ deployments = [], onOpenDeploy, onActi
             </tbody>
           </table>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-              <span>
-                {(safePage - 1) * itemsPerPage + 1}–{Math.min(safePage * itemsPerPage, processed.length)} of {processed.length}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  disabled={safePage === 1}
-                  className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 transition"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(n => (
-                  <button
-                    key={n}
-                    onClick={() => setCurrentPage(n)}
-                    className={`min-w-[28px] h-7 rounded-md text-xs font-semibold transition ${n === safePage ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-                  >
-                    {n}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  disabled={safePage === totalPages}
-                  className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 transition"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            totalItems={processed.length}
+            currentPage={safePage}
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
+          />
         </div>
       )}
 

@@ -30,7 +30,7 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // all, valid, expiring, expired, unsecured
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const [itemsPerPage, setItemsPerPage] = useState(15);
 
   // Issue SSL Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -651,6 +651,7 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
             currentPage={safeCertPage}
             itemsPerPage={itemsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
           />
         </div>
       )}
@@ -800,6 +801,7 @@ export default function SslCertificatesView({ vpsStatus, showNotification }) {
             currentPage={safeDomainPage}
             itemsPerPage={itemsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
           />
         </div>
       )}

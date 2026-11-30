@@ -95,7 +95,7 @@ export default function FileManagerView() {
   const [sortBy, setSortBy] = useState('name'); // 'name' | 'size' | 'modified'
   const [selectedPaths, setSelectedPaths] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useState(15);
 
   // Code Editor state
   const [editingFile, setEditingFile] = useState(null);
@@ -1087,6 +1087,7 @@ export default function FileManagerView() {
             currentPage={safePage}
             itemsPerPage={itemsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
           />
         </div>
 

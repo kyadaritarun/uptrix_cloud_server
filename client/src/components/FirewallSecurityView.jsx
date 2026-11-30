@@ -38,7 +38,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [quickBusyKey, setQuickBusyKey] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const [itemsPerPage, setItemsPerPage] = useState(15);
 
   // Add Rule Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -801,6 +801,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
             currentPage={safeRulesPage}
             itemsPerPage={itemsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
           />
         </div>
       )}
@@ -943,6 +944,7 @@ export default function FirewallSecurityView({ vpsStatus, showNotification }) {
             currentPage={safeSocketsPage}
             itemsPerPage={itemsPerPage}
             onPageChange={setCurrentPage}
+            onItemsPerPageChange={setItemsPerPage}
           />
         </div>
       )}

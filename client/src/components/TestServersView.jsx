@@ -20,7 +20,7 @@ export default function TestServersView({ servers = [], vpsStatus, onOpenCreate,
   const [filter, setFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'running' | 'stopped'
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 9;
+  const [itemsPerPage, setItemsPerPage] = useState(15);
 
   // 2-Step In-App Destroy Confirmation Modal (replaces window.confirm)
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -391,13 +391,14 @@ export default function TestServersView({ servers = [], vpsStatus, onOpenCreate,
             })}
           </div>
 
-          {totalPages > 1 && (
+          {filtered.length > 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
               <PaginationBar
                 totalItems={filtered.length}
                 currentPage={safePage}
                 itemsPerPage={itemsPerPage}
                 onPageChange={setCurrentPage}
+                onItemsPerPageChange={setItemsPerPage}
               />
             </div>
           )}
