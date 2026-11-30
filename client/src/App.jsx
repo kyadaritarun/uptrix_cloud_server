@@ -32,8 +32,67 @@ import {
   Plus
 } from 'lucide-react';
 
+const TAB_ROUTES = {
+  overview: '/overview',
+  deployments: '/deployments',
+  applogs: '/logs',
+  terminal: '/terminal',
+  processes: '/processes',
+  security: '/firewall',
+  ssl: '/ssl',
+  files: '/files',
+  notes: '/notes',
+  'test-servers': '/sandboxes'
+};
+
+const ROUTE_TO_TAB = {
+  '/': 'overview',
+  '/overview': 'overview',
+  '/deployments': 'deployments',
+  '/logs': 'applogs',
+  '/applogs': 'applogs',
+  '/terminal': 'terminal',
+  '/processes': 'processes',
+  '/firewall': 'security',
+  '/security': 'security',
+  '/ssl': 'ssl',
+  '/files': 'files',
+  '/notes': 'notes',
+  '/sandboxes': 'test-servers',
+  '/test-servers': 'test-servers'
+};
+
+function getTabFromUrl() {
+  if (typeof window === 'undefined') return 'overview';
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+  return ROUTE_TO_TAB[cleanPath] || 'overview';
+}
+
 export default function App({ onLogout }) {
-  const [currentTab, setTab] = useState('overview'); // overview, test-servers, deployments, terminal, processes, files, notes
+  const [currentTab, setCurrentTab] = useState(() => getTabFromUrl());
+
+  const setTab = (nextTab) => {
+    const validTab = TAB_ROUTES[nextTab] ? nextTab : 'overview';
+    setCurrentTab(validTab);
+    const targetPath = TAB_ROUTES[validTab];
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState({ tab: validTab }, '', targetPath);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const initialTab = getTabFromUrl();
+    const canonicalPath = TAB_ROUTES[initialTab];
+    if (window.location.pathname !== canonicalPath) {
+      window.history.replaceState({ tab: initialTab }, '', canonicalPath);
+    }
+    const onPopState = () => {
+      setCurrentTab(getTabFromUrl());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [vpsStatus, setVpsStatus] = useState({
     connected: false,
     mode: 'demo',
