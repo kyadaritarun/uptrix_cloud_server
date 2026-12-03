@@ -52,11 +52,82 @@ class Database {
               updated_at TIMESTAMPTZ DEFAULT NOW()
             );
 
+            ALTER TABLE deployments ADD COLUMN IF NOT EXISTS name VARCHAR(100);
+            ALTER TABLE deployments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+            ALTER TABLE deployments ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+            UPDATE deployments SET name = data->>'name' WHERE name IS NULL AND data ? 'name';
+            DELETE FROM deployments WHERE name IS NULL;
+
+            DELETE FROM deployments
+            WHERE ctid IN (
+              SELECT ctid FROM (
+                SELECT ctid,
+                       ROW_NUMBER() OVER (
+                         PARTITION BY name
+                         ORDER BY updated_at DESC NULLS LAST, created_at DESC NULLS LAST, ctid DESC
+                       ) AS rn
+                FROM deployments
+              ) sub
+              WHERE rn > 1
+            );
+
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1
+                FROM pg_index i
+                JOIN pg_class t ON t.oid = i.indrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey)
+                WHERE n.nspname = current_schema()
+                  AND t.relname = 'deployments'
+                  AND i.indisunique
+                  AND i.indnatts = 1
+                  AND a.attname = 'name'
+              ) THEN
+                CREATE UNIQUE INDEX deployments_name_unique_idx ON deployments (name);
+              END IF;
+            END $$;
+
             CREATE TABLE IF NOT EXISTS system_settings (
               key VARCHAR(100) PRIMARY KEY,
               value JSONB NOT NULL,
               updated_at TIMESTAMPTZ DEFAULT NOW()
             );
+
+            ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+            DELETE FROM system_settings
+            WHERE ctid IN (
+              SELECT ctid FROM (
+                SELECT ctid,
+                       ROW_NUMBER() OVER (
+                         PARTITION BY key
+                         ORDER BY updated_at DESC NULLS LAST, ctid DESC
+                       ) AS rn
+                FROM system_settings
+              ) sub
+              WHERE rn > 1
+            );
+
+            DO $$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1
+                FROM pg_index i
+                JOIN pg_class t ON t.oid = i.indrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey)
+                WHERE n.nspname = current_schema()
+                  AND t.relname = 'system_settings'
+                  AND i.indisunique
+                  AND i.indnatts = 1
+                  AND a.attname = 'key'
+              ) THEN
+                CREATE UNIQUE INDEX system_settings_key_unique_idx ON system_settings (key);
+              END IF;
+            END $$;
           `);
           this.isReady = true;
           console.log(`✅ [PostgreSQL] Connected and schema ready (${config.db.database} on ${config.db.host})`);
@@ -83,7 +154,9 @@ class Database {
       await this.init();
       if (!this.isReady) return null;
       const res = await this.pool.query('SELECT data FROM deployments ORDER BY updated_at DESC');
-      return res.rows.map(r => r.data);
+      return res.rows
+        .map((r) => r.data)
+        .sort((a, b) => new Date(b?.lastDeployed || 0).getTime() - new Date(a?.lastDeployed || 0).getTime());
     } catch (err) {
       console.error('⚠️ [PostgreSQL] Failed to fetch deployments:', err.message);
       return null;

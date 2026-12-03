@@ -60,9 +60,56 @@ class DeployManager extends EventEmitter {
     super();
     this.deployments = [];
     this._saveTimer = null;
-    this._deploying = false;  // true while a deployment pipeline is running
+    this._activeDeployIds = new Set();
+    this._dbSaveQueue = Promise.resolve();
     this._load();
     this._initDb();
+  }
+
+  get _deploying() {
+    return this._activeDeployIds.size > 0;
+  }
+
+  _normalizeList(list) {
+    return (Array.isArray(list) ? list : [])
+      .filter((d) => d && d.id && d.name && sanitizeAppName(d.name) === d.name)
+      .map((d) => {
+        d.logs = d.logs || [];
+        if (d.status === 'deploying') {
+          d.status = 'failed';
+          d.error = 'Interrupted: the control plane restarted while this deployment was running.';
+          d.logs.push(`[${formatLogTime()}] ❌ ${d.error}`);
+        }
+        d.repoUrl = stripUrlCredentials(d.repoUrl);
+        return d;
+      });
+  }
+
+  _mergeByNewer(baseList, incomingList) {
+    const map = new Map();
+    for (const d of [...baseList, ...incomingList]) {
+      if (!d || !d.name) continue;
+      const existing = map.get(d.name);
+      if (!existing) {
+        map.set(d.name, d);
+      } else {
+        const dTime = new Date(d.lastDeployed || 0).getTime();
+        const eTime = new Date(existing.lastDeployed || 0).getTime();
+        if (dTime > eTime) {
+          map.set(d.name, d);
+        }
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.lastDeployed || 0).getTime() - new Date(a.lastDeployed || 0).getTime()
+    );
+  }
+
+  _enqueueDbSave(fn) {
+    if (!db.isConfigured()) return Promise.resolve(false);
+    const run = this._dbSaveQueue.then(fn, fn);
+    this._dbSaveQueue = run.catch(() => {});
+    return run;
   }
 
   async _initDb() {
@@ -70,18 +117,8 @@ class DeployManager extends EventEmitter {
     try {
       const list = await db.getAllDeployments();
       if (Array.isArray(list) && list.length > 0) {
-        this.deployments = list
-          .filter((d) => d && d.id && d.name && sanitizeAppName(d.name) === d.name)
-          .map((d) => {
-            d.logs = d.logs || [];
-            if (d.status === 'deploying') {
-              d.status = 'failed';
-              d.error = 'Interrupted: the control plane restarted while this deployment was running.';
-              d.logs.push(`[${formatLogTime()}] ❌ ${d.error}`);
-            }
-            d.repoUrl = stripUrlCredentials(d.repoUrl);
-            return d;
-          });
+        const fromDb = this._normalizeList(list);
+        this.deployments = this._mergeByNewer(this.deployments, fromDb);
       }
     } catch (err) {
       console.warn('[PostgreSQL] Could not load deployments:', err.message);
@@ -94,18 +131,7 @@ class DeployManager extends EventEmitter {
       if (!fs.existsSync(DATA_FILE)) return;
       const list = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
       if (!Array.isArray(list)) return;
-      this.deployments = list
-        .filter((d) => d && d.id && d.name && sanitizeAppName(d.name) === d.name)
-        .map((d) => {
-          d.logs = d.logs || [];
-          if (d.status === 'deploying') {
-            d.status = 'failed';
-            d.error = 'Interrupted: the control plane restarted while this deployment was running.';
-            d.logs.push(`[${formatLogTime()}] ❌ ${d.error}`);
-          }
-          d.repoUrl = stripUrlCredentials(d.repoUrl);
-          return d;
-        });
+      this.deployments = this._normalizeList(list);
     } catch (err) {
       console.warn('Could not load deployments.json:', err.message);
     }
@@ -113,7 +139,10 @@ class DeployManager extends EventEmitter {
 
   _save() {
     clearTimeout(this._saveTimer);
-    this._saveTimer = setTimeout(() => this.flush(), 250);
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      this.flush();
+    }, 250);
     this._saveTimer.unref?.();
   }
 
@@ -126,7 +155,8 @@ class DeployManager extends EventEmitter {
       console.warn('Could not save deployments.json:', err.message);
     }
     if (db.isConfigured()) {
-      db.saveDeployments(this.deployments).catch((err) => {
+      const snapshot = [...this.deployments];
+      this._enqueueDbSave(() => db.saveDeployments(snapshot)).catch((err) => {
         console.warn('[PostgreSQL] Could not save deployments to DB:', err.message);
       });
     }
@@ -134,6 +164,7 @@ class DeployManager extends EventEmitter {
 
   async flushAsync() {
     clearTimeout(this._saveTimer);
+    this._saveTimer = null;
     try {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
       fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
@@ -142,8 +173,9 @@ class DeployManager extends EventEmitter {
       console.warn('Could not save deployments.json:', err.message);
     }
     if (db.isConfigured()) {
+      const snapshot = [...this.deployments];
       try {
-        await db.saveDeployments(this.deployments);
+        await this._enqueueDbSave(() => db.saveDeployments(snapshot));
       } catch (err) {
         console.warn('[PostgreSQL] Could not save deployments to DB:', err.message);
       }
@@ -170,24 +202,16 @@ class DeployManager extends EventEmitter {
     }
     if (!Array.isArray(remoteList)) remoteList = [];
 
-    const map = new Map();
-    for (const d of [...this.deployments, ...remoteList]) {
-      if (!d || !d.name) continue;
-      if (!map.has(d.name)) {
-        map.set(d.name, d);
-      } else {
-        const existing = map.get(d.name);
-        if (new Date(d.lastDeployed || 0) > new Date(existing.lastDeployed || 0)) {
-          map.set(d.name, d);
-        }
-      }
-    }
-    this.deployments = Array.from(map.values());
+    this.deployments = this._mergeByNewer(this.deployments, this._normalizeList(remoteList));
     try {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
       fs.writeFileSync(DATA_FILE, JSON.stringify(this.deployments, null, 2), { encoding: 'utf8', mode: 0o600 });
     } catch (e) {
       // ignore
+    }
+    if (db.isConfigured()) {
+      const snapshot = [...this.deployments];
+      this._enqueueDbSave(() => db.saveDeployments(snapshot)).catch(() => {});
     }
     await this._pushToVps();
   }
@@ -229,7 +253,7 @@ fi
   }
 
   async getDeployments() {
-    if (db.isConfigured() && !this._deploying) {
+    if (db.isConfigured() && !this._deploying && this.deployments.length === 0) {
       try {
         const fromDb = await db.getAllDeployments();
         if (Array.isArray(fromDb) && fromDb.length > 0) {
@@ -448,6 +472,7 @@ fi
       logs: []
     };
     this.deployments.unshift(deployment);
+    this._activeDeployIds.add(deployment.id);
     this._save();
 
     // fire and forget - every error is captured inside _runPipeline
@@ -461,6 +486,7 @@ fi
     dep.status = 'deploying';
     dep.error = '';
     dep.lastDeployed = new Date().toISOString();
+    this._activeDeployIds.add(dep.id);
 
     const cfg = {
       name: dep.name,
@@ -485,11 +511,11 @@ fi
   async _runPipeline(dep, cfg, { redeploy }, onLog) {
     const log = this._logger(dep, onLog);
     const startedAt = Date.now();
+    this._activeDeployIds.add(dep.id);
     log(`🚀 ${redeploy ? 'Redeploying' : 'Starting deployment of'} ${dep.name} (${dep.type})`);
     log(`📂 Target directory: ${cfg.appDir}${cfg.subDir ? `  •  working directory: ${cfg.workDir}` : ''}`);
     if (cfg.domain) log(`🌐 Domain: ${cfg.domain} → port ${cfg.port}`);
 
-    this._deploying = true;
     try {
       if (!sshManager.isConnected) {
         if (sshManager.wasConnected) {
@@ -515,9 +541,9 @@ fi
       log(`❌ Deployment failed — ${dep.error}`);
       if (err.hint) log(`💡 ${err.hint}`);
     } finally {
-      this._deploying = false;
       dep.lastDeployed = new Date().toISOString();
-      this._save();
+      await this.flushAsync();
+      this._activeDeployIds.delete(dep.id);
     }
   }
 

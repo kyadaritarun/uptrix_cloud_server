@@ -33,6 +33,7 @@ const FILTER_LABELS = { all: 'All', healthy: 'Running', stopped: 'Stopped', fail
 export default function DeploymentsView({
   deployments = [],
   hasAnyDeployments = deployments.length > 0,
+  focusTrigger = 0,
   onHideApp,
   onShowAllHiddenApps,
   onOpenDeploy,
@@ -63,6 +64,14 @@ export default function DeploymentsView({
       if (allClickRef.current.timer) clearTimeout(allClickRef.current.timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!focusTrigger) return;
+    setFilterStatus('all');
+    setSearch('');
+    setSortKey('recent');
+    setCurrentPage(1);
+  }, [focusTrigger]);
 
   const handleRowClick = (appId, e) => {
     if (e?.target?.closest?.('a, button, input, select')) return;

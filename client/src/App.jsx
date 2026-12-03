@@ -112,6 +112,7 @@ export default function App({ onLogout }) {
   const [testServers, setTestServers] = useState([]);
   const [deployments, setDeployments] = useState([]);
   const [hiddenAppIds, setHiddenAppIds] = useState([]);
+  const [deployFocusTrigger, setDeployFocusTrigger] = useState(0);
   const [processes, setProcesses] = useState([]);
   const [services, setServices] = useState([]);
   const [firewallSummary, setFirewallSummary] = useState(null);
@@ -214,8 +215,9 @@ export default function App({ onLogout }) {
   const fetchDeployments = async () => {
     try {
       const res = await fetch('/api/deployments');
+      if (!res.ok) return;
       const data = await res.json();
-      setDeployments(Array.isArray(data) ? data : []);
+      if (Array.isArray(data)) setDeployments(data);
     } catch (e) {
       console.error('Error fetching deployments:', e);
     }
@@ -285,12 +287,17 @@ export default function App({ onLogout }) {
     }
   };
 
+  const hasDeployingApp = useMemo(
+    () => deployments.some((d) => d.status === 'deploying'),
+    [deployments]
+  );
+
   // While any deployment is running, refresh every 1.5s so build logs stream into the Logs window.
   useEffect(() => {
-    if (!deployments.some((d) => d.status === 'deploying')) return undefined;
+    if (!hasDeployingApp) return undefined;
     const timer = setInterval(fetchDeployments, 1500);
     return () => clearInterval(timer);
-  }, [deployments]);
+  }, [hasDeployingApp]);
 
   const fetchSecuritySummary = async () => {
     try {
@@ -426,6 +433,18 @@ export default function App({ onLogout }) {
     const data = await res.json();
     if (!data.success) {
       throw new Error(data.message || 'Deployment initiation failed');
+    }
+    if (data.deployment) {
+      setDeployments((prev) => [
+        data.deployment,
+        ...prev.filter((d) => d.id !== data.deployment.id && d.name !== data.deployment.name)
+      ]);
+      setHiddenAppIds((prev) => {
+        const next = prev.filter((hid) => hid !== data.deployment.id && hid !== data.deployment.name);
+        if (next.length !== prev.length) persistHiddenApps(next);
+        return next;
+      });
+      setDeployFocusTrigger((n) => n + 1);
     }
     await fetchDeployments();
     showNotification(`Deployment started for ${deployData.name}!`);
@@ -616,6 +635,7 @@ export default function App({ onLogout }) {
             <DeploymentsView 
               deployments={visibleDeployments}
               hasAnyDeployments={deployments.length > 0}
+              focusTrigger={deployFocusTrigger}
               onHideApp={handleHideApp}
               onShowAllHiddenApps={handleShowAllHiddenApps}
               onOpenDeploy={() => setDeployOpen(true)}
